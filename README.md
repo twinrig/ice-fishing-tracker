@@ -46,10 +46,12 @@ Things to know:
 - Reserved but unused badge numbers leave gaps in the numbering. That's harmless.
 
 **Public leaderboard link (no sign-in needed):** `https://twinrig.github.io/ice-fishing-tracker/?t=<tournament id>&view=leaderboard`.
-It opens a leaderboard-only page (tournament name, last-updated time, three buttons: **Overall**, **Youth Divisions**,
-**Species**) with no staff tabs, mode picker, tournament picker or sign-in button – even on a signed-in staff laptop.
-The selected button is kept in the link (`…&view=leaderboard#board=species`) so people can share it. The page
-refreshes every 45 s. Older links (`?t=<id>` on its own, or with only `#board=…`) open the same page.
+It opens a leaderboard-only page (tournament name, last-updated time, and a button for each board: **Overall**,
+each youth division, and each species) styled like the big screen, with no staff tabs, mode picker, tournament
+picker or sign-in button – even on a signed-in staff laptop. The selected button is kept in the link
+(`…&view=leaderboard#board=overall` or `#board=walleye`) so people can share it. The page refreshes every 45 s.
+Older links (`?t=<id>` on its own, `#board=youth`, or `#board=species`) still work: the last two open the first
+youth division or the first species board.
 
 **Big screen URL (no sign-in needed):** `https://twinrig.github.io/ice-fishing-tracker/?t=<tournament id>&screen=1`.
 
@@ -114,8 +116,9 @@ To remove someone completely, delete their user in Authentication → Users (the
 - Overall and Youth Divisions show aligned columns **Angler | Species | Weight** (the counted fish). Species
   sections show **Angler | Weight** only (the section is the species). No division text. Same on the big screen.
 - Ties share a rank (listed by name). Voided tickets don't count.
-- The **Leaderboard** page lists **everyone** on each board. Youth Divisions and Species sections **start folded** –
-  tap a heading to open it (remembered on that device).
+- The **Leaderboard** page uses the same navy styling as the Big Screen, with **no auto-scroll**. A row of buttons
+  switches between **Overall**, each youth division and each species (the active button is highlighted; the
+  selection is kept in `#board=…`). Each board lists **everyone**, not just the top N. Buttons wrap on a phone.
 - The **Big Screen** shows the **top 10 Overall, top 5 in each youth division and top 3 in each species** on one page
   that scrolls: it pauses at the top, scrolls down, pauses at the bottom, then fades back to the top. Admins set
   **Scroll speed** (pixels per second; slow ≈ 20, normal ≈ 40, fast ≈ 80) and **Pause** (seconds) in

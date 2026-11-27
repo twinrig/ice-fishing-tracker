@@ -1383,30 +1383,44 @@ const BOARD_NOTE = {
 // A board is either plain ({rows}) or grouped ({groups:[{name, rows}]}) – one section per species / age group.
 function boardSections(b) { return b.groups ? b.groups : [{ name: null, rows: b.rows || [] }]; }
 function boardHasData(b) { return boardSections(b).some(s => s.rows.length); }
-// Each row: rank, name, then the counted fish's species and weight (e.g. "Walleye 4.00 lbs").
-// Rows: Rank + Name | Species | Weight as aligned columns (Overall / Youth Divisions); Species boards: Name | Weight.
-function rowsHtml(rows, compact, showSpecies = true) {
-  const pad = compact ? 'px-2' : '';
-  const head = rows.length ? `<div class="flex gap-3 ${pad} pb-1 border-b text-xs uppercase tracking-wide text-slate-500"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-24 sm:w-32">Species</span>' : ''}<span class="w-20 sm:w-24 text-right">Weight</span></div>` : '';
-  return head + rows.map(r => `<div class="flex items-baseline gap-3 ${compact ? 'py-1.5' : 'py-2'} ${pad} border-b"><span class="flex-1 min-w-0 truncate"><span class="font-semibold ${r.rank === 1 ? 'rank-1' : 'text-blue-900'}">${r.rank}.</span> ${esc(r.name)}</span>${showSpecies ? `<span class="w-24 sm:w-32 truncate text-slate-600">${esc(r.species || '')}</span>` : ''}<span class="w-20 sm:w-24 text-right font-bold whitespace-nowrap">${formatLbs(r.lbs)}</span></div>`).join('')
-    || `<div class="text-sm text-slate-500 ${compact ? 'px-2 py-1' : ''}">No fish yet</div>`;
+// Place-list markup shared by the Leaderboard page and the big screen (navy theme, rank badge, species/weight columns).
+// size: 'page' (Leaderboard tab), 'tv-lg' (Overall on the TV), 'tv' (youth/species on the TV). limit: TV top N, or all rows.
+function placeRows(rows, { limit, showSpecies = true, size = 'page' } = {}) {
+  const list = limit != null ? rows.slice(0, limit) : rows;
+  const tv = size === 'tv-lg' || size === 'tv', big = size === 'tv-lg';
+  const rowCls = tv
+    ? `flex items-baseline gap-4 border-b border-[color:var(--tv-line)] ${big ? 'py-2' : 'py-1 text-2xl'}`
+    : 'flex items-baseline gap-3 md:gap-4 border-b border-[color:var(--tv-line)] py-2 text-base md:text-xl';
+  const spCls = tv ? `${big ? 'w-56' : 'w-40'} truncate text-sky-200` : 'w-24 sm:w-36 md:w-44 truncate text-sky-200';
+  const wtCls = tv ? `${big ? 'w-44' : 'w-36'} text-right font-bold whitespace-nowrap` : 'w-20 sm:w-28 md:w-36 text-right font-bold whitespace-nowrap';
+  const empty = tv ? '<p class="text-sky-200/60 text-xl py-1">No fish yet</p>' : '<p class="text-sky-200/70 py-2">No fish yet</p>';
+  return list.map(r => `<div class="${rowCls}">
+      <span class="flex-1 min-w-0 truncate"><span class="${r.rank === 1 ? 'rank-1' : ''}">${r.rank}.</span> ${esc(r.name)}</span>
+      ${showSpecies ? `<span class="${spCls}">${esc(r.species || '')}</span>` : ''}
+      <span class="${wtCls}">${formatLbs(r.lbs)}</span></div>`).join('')
+    || empty;
 }
-// Collapsed group sections on grouped boards, remembered per tournament + board on this device.
-// Grouped sections start folded; the keys stored here are the ones a viewer opened. (New key in Nov 2026 when
-// the default changed from open to folded, so old "collapsed" choices don't carry over.)
-LS.del('ift.collapsed');
-function openGroups() { return LS.get('ift.groupsOpen', {}); }
-function groupKey(boardSlug, name) { return `${S.tid}|${boardSlug}|${name}`; }
-function toggleGroup(btn) {
-  const all = openGroups(), key = btn.dataset.key;
-  if (all[key]) delete all[key]; else all[key] = 1;
-  LS.set('ift.groupsOpen', all);
-  const open = !!all[key];
-  btn.setAttribute('aria-expanded', open);
-  btn.nextElementSibling.classList.toggle('hidden', !open);
-  btn.querySelector('svg').classList.toggle('-rotate-90', !open);
+function placeHead(showSpecies) {
+  return `<div class="flex gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-24 sm:w-36 md:w-44">Species</span>' : ''}<span class="w-20 sm:w-28 md:w-36 text-right">Weight</span></div>`;
 }
-// Selected leaderboard tab lives in the URL hash (#board=<slug>) so it can be shared.
+// One button per display: Overall, each youth division, each species. Selection lives in #board=<slug>.
+function boardDisplays(data) {
+  const boards = data?.boards || [], out = [];
+  const add = (slugName, title, key, rows, showSpecies) => out.push({ slug: slugName, title, key, rows: rows || [], showSpecies });
+  const overall = boards.find(b => b.key === 'overall');
+  if (overall) add('overall', 'Overall', 'overall', overall.rows, true);
+  for (const g of (boards.find(b => b.key === 'youth')?.groups || [])) add(slug(g.name) || 'youth', g.name, 'youth', g.rows, true);
+  for (const g of (boards.find(b => b.key === 'species')?.groups || [])) add(slug(g.name) || 'species', g.name, 'species', g.rows, false);
+  const seen = {};
+  out.forEach((d, i) => { seen[d.slug] = (seen[d.slug] || 0) + 1; if (seen[d.slug] > 1) d.slug += '-' + i; });
+  return out;
+}
+function resolveBoardSlug(displays, raw) {
+  if (raw && displays.some(d => d.slug === raw)) return raw;
+  if (raw === 'youth') return displays.find(d => d.key === 'youth')?.slug;   // older #board=youth
+  if (raw === 'species') return displays.find(d => d.key === 'species')?.slug; // older #board=species
+  return displays.find(d => d.slug === 'overall')?.slug || displays[0]?.slug;
+}
 function currentBoardSlug() { const m = location.hash.match(/board=([^&]+)/); return m ? decodeURIComponent(m[1]) : null; }
 function selectBoard(slugName) { history.replaceState(null, '', location.pathname + location.search + '#board=' + encodeURIComponent(slugName)); renderLeaderboard(); }
 window.addEventListener('hashchange', () => {
@@ -1426,28 +1440,20 @@ function renderLeaderboard() {
   if (BOARD_MODE && data?.tournament) document.title = `${data.tournament.name} – Leaderboard`;
   $('boardUpdated').textContent = data?.local ? 'Live (this station)' : (S.board.at ? 'Updated ' + S.board.at.toLocaleTimeString() + ` • refreshes every ${CFG.publicPollSeconds}s` : '');
   if (!data || data.error) $('boardTabs').innerHTML = '';
-  if (!data) { $('boardContent').innerHTML = `<p class="text-slate-500">${S.tid ? 'Loading…' : 'No public tournament yet.'}</p>`; return; }
-  if (data.error) { $('boardContent').innerHTML = '<p class="text-slate-500">This leaderboard isn\'t available – the tournament may have been deleted or hidden from the public.</p>'; return; }
-  const boards = data.boards || [];
-  if (!boards.length) { $('boardTabs').innerHTML = ''; $('boardContent').innerHTML = '<p class="text-slate-500">No leaderboards configured.</p>'; return; }
-  const slugs = []; boards.forEach((b, i) => { let k = b.key || slug(b.title) || 'board'; if (slugs.includes(k)) k += '-' + i; slugs.push(k); });
-  let idx = slugs.indexOf(currentBoardSlug());
-  if (idx < 0) idx = 0;
-  $('boardTabs').innerHTML = boards.map((b, i) => `<button role="tab" aria-selected="${i === idx}" onclick="selectBoard('${slugs[i]}')"
-      class="px-3 py-2 rounded-full text-sm ${i === idx ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}">${esc(b.title)}</button>`).join('');
-  const b = boards[idx];
+  if (!data) { $('boardContent').innerHTML = `<p class="text-sky-200/80">${S.tid ? 'Loading…' : 'No public tournament yet.'}</p>`; return; }
+  if (data.error) { $('boardContent').innerHTML = '<p class="text-sky-200/80">This leaderboard isn\'t available – the tournament may have been deleted or hidden from the public.</p>'; return; }
+  const displays = boardDisplays(data);
+  if (!displays.length) { $('boardTabs').innerHTML = ''; $('boardContent').innerHTML = '<p class="text-sky-200/80">No leaderboards configured.</p>'; return; }
+  const want = resolveBoardSlug(displays, currentBoardSlug());
+  const idx = Math.max(0, displays.findIndex(d => d.slug === want));
+  $('boardTabs').innerHTML = displays.map((d, i) => `<button role="tab" aria-selected="${i === idx}" onclick="selectBoard('${d.slug}')"
+      class="px-3 py-2 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-sky-300 ${i === idx ? 'bg-[color:var(--brand-cyan)] text-[color:var(--tv-bg)] font-semibold' : 'border border-[color:var(--tv-line)] text-sky-200 hover:border-sky-300 hover:text-white'}">${esc(d.title)}</button>`).join('');
+  const d = displays[idx], n = d.rows.length;
   $('boardContent').innerHTML = `
-    <div class="text-xs text-slate-500 mb-2">${esc(BOARD_NOTE[b.key] || '')}${b.rows.length && !b.groups ? ` • ${b.rows.length} angler${b.rows.length === 1 ? '' : 's'}` : ''}</div>
-    ${b.groups ? b.groups.map(g => {
-      const key = groupKey(slugs[idx], g.name), shut = !openGroups()[key];
-      return `<section class="mb-3">
-        <button type="button" data-key="${esc(key)}" onclick="toggleGroup(this)" aria-expanded="${!shut}"
-          class="sticky top-0 w-full flex items-center justify-between gap-2 bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-sm uppercase tracking-wide px-2 py-2 rounded text-left">
-          <span>${esc(g.name)} <span class="normal-case font-normal text-slate-500">(${g.rows.length})</span></span>
-          <svg class="w-4 h-4 transition-transform ${shut ? '-rotate-90' : ''}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.06l3.71-3.83a.75.75 0 111.08 1.04l-4.25 4.39a.75.75 0 01-1.08 0L5.21 8.27a.75.75 0 01.02-1.06z" clip-rule="evenodd"/></svg>
-        </button>
-        <div class="${shut ? 'hidden' : ''}">${rowsHtml(g.rows, true, b.key !== 'species')}</div>
-      </section>`; }).join('') || '<div class="text-sm text-slate-500">No sections</div>' : rowsHtml(b.rows)}`;
+    <div class="text-2xl md:text-3xl font-bold uppercase tracking-wider text-sky-300 border-b-2 border-sky-700 pb-1 mb-2">${esc(d.title)}</div>
+    <div class="text-xs text-sky-200/70 mb-3">${esc(BOARD_NOTE[d.key] || '')}${n ? ` • ${n} angler${n === 1 ? '' : 's'}` : ''}</div>
+    ${placeHead(d.showSpecies)}
+    ${placeRows(d.rows, { showSpecies: d.showSpecies, size: 'page' })}`;
   const active = $('boardTabs').children[idx];
   if (active && S.lastBoardIdx !== idx) { const c = $('boardTabs'); c.scrollLeft = active.offsetLeft - (c.clientWidth - active.offsetWidth) / 2; S.lastBoardIdx = idx; }
 }
@@ -1518,11 +1524,7 @@ function tvTick(now) {
   inner.style.transform = `translateY(${-Math.round(TV.y)}px)`;
 }
 function tvRows(rows, n, big, showSpecies = true) {
-  return rows.slice(0, n).map(r => `<div class="flex items-baseline gap-4 border-b border-[color:var(--tv-line)] ${big ? 'py-2' : 'py-1 text-2xl'}">
-      <span class="flex-1 min-w-0 truncate"><span class="${r.rank === 1 ? 'rank-1' : ''}">${r.rank}.</span> ${esc(r.name)}</span>
-      ${showSpecies ? `<span class="${big ? 'w-56' : 'w-40'} truncate text-sky-200">${esc(r.species || '')}</span>` : ''}
-      <span class="${big ? 'w-44' : 'w-36'} text-right font-bold whitespace-nowrap">${formatLbs(r.lbs)}</span></div>`).join('')
-    || `<p class="text-sky-200/60 text-xl py-1">No fish yet</p>`;
+  return placeRows(rows, { limit: n, showSpecies, size: big ? 'tv-lg' : 'tv' });
 }
 function tvHtml(data) {
   const boards = data?.boards || [], by = k => boards.find(b => b.key === k);

@@ -46,7 +46,7 @@
   body { font-family: system-ui, sans-serif; background: var(--brand-ice-light); }
   .tv-screen { background: linear-gradient(180deg, var(--tv-bg-2), var(--tv-bg)); }
   .rank-1 { background: var(--brand-red); color: #fff; border-radius: 9999px; padding: 0 .45em; }
-  #displayBoard .rank-1 { padding: 0 .35em; }
+  #displayBoard .rank-1, #boardContent .rank-1 { padding: 0 .35em; }
   #mainNav { border-bottom: 2px solid var(--brand-blue); }
   .print-card {
     width: 2.4in; /* ~62mm for Brother QL-800 */
@@ -79,8 +79,8 @@
     #printArea .print-card, #printArea .print-ticket { border: none; }
     #printArea .print-ticket { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
-  .board-tabs { scrollbar-width: thin; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
-  .board-tabs button { scroll-snap-align: start; flex: 0 0 auto; }
+  .board-tabs { scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .board-tabs button { flex: 0 0 auto; }
   #mainNav .tab-btn { flex: 0 0 auto; white-space: nowrap; }
   body.screen-mode header, body.screen-mode #mainNav, body.screen-mode #connBar { display: none !important; }
   body.screen-mode .app-wrap { max-width: none; padding: 0; }
@@ -308,12 +308,12 @@
 
   <!-- LEADERBOARD -->
   <section id="tab-leaderboard" class="tab hidden">
-    <div class="bg-white rounded-xl shadow p-4 md:p-6">
-      <div class="flex flex-wrap gap-1 justify-between items-center mb-3">
-        <h2 class="text-xl font-semibold" id="boardHeading">Leaderboard</h2>
-        <span id="boardUpdated" class="text-xs text-slate-500"></span>
+    <div class="tv-screen text-white rounded-xl p-4 md:p-6">
+      <div class="flex flex-wrap gap-1 justify-between items-end mb-3">
+        <h2 class="text-xl md:text-2xl font-bold tracking-wide" id="boardHeading">Leaderboard</h2>
+        <span id="boardUpdated" class="text-xs text-sky-200/70"></span>
       </div>
-      <div id="boardTabs" role="tablist" class="board-tabs relative flex gap-2 overflow-x-auto whitespace-nowrap -mx-2 px-2 pb-2 mb-3 border-b"></div>
+      <div id="boardTabs" role="tablist" class="board-tabs relative flex flex-wrap gap-2 pb-3 mb-3 border-b border-[color:var(--tv-line)]"></div>
       <div id="boardContent"></div>
     </div>
   </section>
@@ -541,7 +541,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261118f"></script>
-<script src="app.js?v=20261118f"></script>
+<script src="config.js?v=20261127a"></script>
+<script src="app.js?v=20261127a"></script>
 </body>
 </html>
