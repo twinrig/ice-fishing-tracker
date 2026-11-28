@@ -116,9 +116,10 @@ To remove someone completely, delete their user in Authentication → Users (the
 - Overall and Youth Divisions show aligned columns **Angler | Species | Weight** (the counted fish). Species
   sections show **Angler | Weight** only (the section is the species). No division text. Same on the big screen.
 - Ties share a rank (listed by name). Voided tickets don't count.
-- The **Leaderboard** page uses the same navy styling as the Big Screen, with **no auto-scroll**. A row of buttons
-  switches between **Overall**, each youth division and each species (the active button is highlighted; the
-  selection is kept in `#board=…`). Each board lists **everyone**, not just the top N. Buttons wrap on a phone.
+- The **Leaderboard** page (public and staff) uses the same navy styling as the Big Screen, edge-to-edge with
+  **no ice-blue page frame** and **no auto-scroll**. A row of buttons switches between **Overall**, each youth
+  division and each species (the active button is highlighted; the selection is kept in `#board=…`). Each board
+  lists **everyone**, not just the top N. Buttons wrap on a phone.
 - The **Big Screen** shows the **top 10 Overall, top 5 in each youth division and top 3 in each species** on one page
   that scrolls: it pauses at the top, scrolls down, pauses at the bottom, then fades back to the top. Admins set
   **Scroll speed** (pixels per second; slow ≈ 20, normal ≈ 40, fast ≈ 80) and **Pause** (seconds) in

@@ -82,17 +82,69 @@
   .board-tabs { scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
   .board-tabs button { flex: 0 0 auto; }
   #mainNav .tab-btn { flex: 0 0 auto; white-space: nowrap; }
+  /* Leaderboard (staff tab and public ?view=leaderboard): navy edge-to-edge, no ice-blue frame. */
+  /* The dedicated big-screen page (?screen=1) uses the same page fill; the staff Big Screen tab is unchanged. */
+  html:has(body.lb-view), html:has(body.screen-mode) { background: var(--tv-bg); }
+  body.lb-view, body.screen-mode {
+    background: var(--tv-bg);
+    background-image: linear-gradient(180deg, var(--tv-bg-2), var(--tv-bg));
+    background-attachment: fixed;
+    color: #fff;
+    min-height: 100vh;
+  }
   body.screen-mode header, body.screen-mode #mainNav, body.screen-mode #connBar { display: none !important; }
   body.screen-mode .app-wrap { max-width: none; padding: 0; }
-  body.screen-mode #tab-display > div { border-radius: 0; height: 100vh; min-height: 0; }
+  body.screen-mode #tab-display > div { border-radius: 0; box-shadow: none; height: 100vh; min-height: 0; }
   body.screen-mode #headerBanner, body.screen-mode #siteFooter { display: none !important; }
   #headerImg, #displayBanner { image-rendering: auto; }
   #displayViewport { position: relative; overflow: hidden; }
   #displayBoard { will-change: transform; transition: opacity .4s; }
   #displayBoard.tv-fade { opacity: 0; }
   body.board-mode header, body.board-mode #mainNav, body.board-mode #connBar { display: none !important; }
-  body.board-mode .app-wrap { padding: 0.5rem; }
-  @media (min-width: 768px) { body.board-mode .app-wrap { padding: 1rem; } }
+  body.lb-view .app-wrap { max-width: none; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
+  body.lb-view #headerBanner { margin-bottom: 0; }
+  body.lb-view #headerImg { border-radius: 0; }
+  body.lb-view #tab-leaderboard { flex: 1; display: flex; flex-direction: column; }
+  body.lb-view #tab-leaderboard > .tv-screen {
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    flex: 1;
+  }
+  body.lb-view #tab-leaderboard > .tv-screen > * {
+    max-width: 72rem;
+    width: 100%;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  /* Staff Leaderboard: keep the banner/nav/footer, but style the chrome for a navy page. */
+  body.lb-view:not(.board-mode) header,
+  body.lb-view:not(.board-mode) #connBar,
+  body.lb-view:not(.board-mode) #mainNav {
+    width: 100%;
+    max-width: 72rem;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    box-sizing: border-box;
+  }
+  body.lb-view:not(.board-mode) #headerText { color: #fff; }
+  body.lb-view:not(.board-mode) #userBadge { color: var(--brand-ice); }
+  body.lb-view:not(.board-mode) #roleMsg { color: #fbbf24; }
+  body.lb-view:not(.board-mode) #signOutBtn { color: var(--brand-ice); border-color: var(--tv-line); }
+  body.lb-view:not(.board-mode) #liveStatus { color: color-mix(in srgb, var(--brand-ice) 80%, transparent); }
+  body.lb-view:not(.board-mode) #tournamentSelect,
+  body.lb-view:not(.board-mode) #roleSelect { background: var(--tv-bg); color: #fff; border-color: var(--tv-line); }
+  body.lb-view:not(.board-mode) #mainNav { border-color: var(--tv-line); }
+  body.lb-view:not(.board-mode) #mainNav .tab-btn { color: var(--brand-ice); }
+  body.lb-view:not(.board-mode) #mainNav .tab-btn.bg-blue-600 { color: #fff; }
+  body.lb-view #siteFooter {
+    margin-top: 0;
+    margin-bottom: 0;
+    padding: 1rem 1.5rem 1.25rem;
+    color: color-mix(in srgb, var(--brand-ice) 85%, transparent);
+  }
 </style>
 </head>
 <body class="text-slate-900">
@@ -541,7 +593,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261127a"></script>
-<script src="app.js?v=20261127a"></script>
+<script src="config.js?v=20261127c"></script>
+<script src="app.js?v=20261127c"></script>
 </body>
 </html>

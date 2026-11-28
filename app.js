@@ -526,6 +526,7 @@ function subscribeRealtime() {
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
   S.tab = name;
+  document.body.classList.toggle('lb-view', name === 'leaderboard');
   syncUrl();
   document.querySelectorAll('.tab').forEach(t => t.classList.add('hidden'));
   $('tab-' + name)?.classList.remove('hidden');
@@ -1542,7 +1543,7 @@ function renderDisplay() {
   $('displayTournament').textContent = data?.tournament ? `${data.tournament.name} (${data.tournament.year})` : '';
   $('displayTitle').textContent = 'LIVE LEADERBOARD';
   const html = !data || data.error || !(data.boards || []).length
-    ? `<p class="text-center text-slate-400">${data?.error ? 'This leaderboard isn\'t available.' : data ? 'No leaderboards yet.' : 'Loading…'}</p>`
+    ? `<p class="text-center text-sky-200/80">${data?.error ? 'This leaderboard isn\'t available.' : data ? 'No leaderboards yet.' : 'Loading…'}</p>`
     : tvHtml(data);
   if (html !== TV.html) { TV.html = html; $('displayBoard').innerHTML = html; } // keep the scroll position across refreshes
   $('displayUpdated').textContent = S.board.at ? 'Updated ' + S.board.at.toLocaleTimeString() : '';
