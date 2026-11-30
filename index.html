@@ -166,6 +166,25 @@
     padding: 1rem 1.5rem 1.25rem;
     color: color-mix(in srgb, var(--brand-ice) 85%, transparent);
   }
+  /* Sign-in card stays dark-on-white even when body.lb-view sets color: #fff. */
+  #signInModal form { color: #0f172a; background: #fff; }
+  #signInModal h3 { color: #0f172a; }
+  #signInModal input[type="email"],
+  #signInModal input[type="password"] {
+    color: #0f172a;
+    background: #fff;
+    caret-color: #0f172a;
+    border-color: #64748b;
+  }
+  #signInModal input::placeholder { color: #475569; opacity: 1; }
+  #signInModal input:-webkit-autofill,
+  #signInModal input:-webkit-autofill:hover,
+  #signInModal input:-webkit-autofill:focus {
+    -webkit-text-fill-color: #0f172a;
+    caret-color: #0f172a;
+    box-shadow: 0 0 0 1000px #fff inset;
+  }
+  #signInModal button[type="button"] { color: #0f172a; background: #fff; }
 </style>
 </head>
 <body class="text-slate-900">
@@ -626,7 +645,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261129b"></script>
-<script src="app.js?v=20261129b"></script>
+<script src="config.js?v=20261130a"></script>
+<script src="app.js?v=20261130a"></script>
 </body>
 </html>
