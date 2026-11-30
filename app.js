@@ -1251,12 +1251,14 @@ async function ticketLogoDataUrl() {
     img.crossOrigin = 'anonymous';
     img.src = 'assets/logo-ice-fish-fest.jpg';
     await img.decode();
+    // Printed at 34 x 17 mm; 300 dpi is enough and keeps the PDF small.
+    const w = Math.round(34 / 25.4 * 300), h = Math.round(17 / 25.4 * 300);
     const cnv = document.createElement('canvas');
-    cnv.width = img.naturalWidth; cnv.height = img.naturalHeight;
+    cnv.width = w; cnv.height = h;
     const ctx = cnv.getContext('2d');
     ctx.filter = 'grayscale(1) contrast(1.4)';
-    ctx.drawImage(img, 0, 0);
-    ticketLogoDataUrl.cache = cnv.toDataURL('image/jpeg', 0.85);
+    ctx.drawImage(img, 0, 0, w, h);
+    ticketLogoDataUrl.cache = cnv.toDataURL('image/jpeg', 0.7);
   } catch (e) {
     ticketLogoDataUrl.cache = '';
   }

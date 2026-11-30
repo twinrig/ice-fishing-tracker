@@ -10,8 +10,12 @@ printer = Brother MFC-J5010DW Printer
 # printer = Brother QL-800
 # paper = label
 
-# letter = put the 62x85 mm ticket at the top-left of a US Letter page, actual size, no rotation.
+# letter = print the 62x85 mm ticket at actual size, top-left, on US Letter paper
+#          (Sumatra: noscale, monochrome, paper=Letter; do not add "center").
 # label  = send the 62x85 mm page straight to a label printer (QL-800).
+# letter-page = old fallback: paste the ticket onto a full Letter PDF first.
+#          That makes a ~33 MB color spool and can take minutes; use only if
+#          the driver will not place a small page at the top-left of Letter stock.
 paper = letter
 
 # Port on this PC only (127.0.0.1). Do not change unless the app is also changed.

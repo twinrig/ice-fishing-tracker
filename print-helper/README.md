@@ -59,8 +59,8 @@ To start the helper by hand instead of the installer, double-click `start.bat` a
 
 - The helper waits on `http://127.0.0.1:17777`.
 - The weigh-in page checks that address. If the helper is up, it builds a 62×85 mm PDF of the ticket and sends it here.
-- **Letter paper (`paper = letter`, default for the MFC-J5010DW):** the helper places that ticket at the **top-left** of a US Letter page at **100% size**, with **no scaling or rotation**, then prints quietly with SumatraPDF (`-print-to "…"` `-silent` `-print-settings "noscale,paper=Letter"`).
-- **Label stock (`paper = label`, QL-800):** the 62×85 mm PDF is sent to the printer as-is, still with `noscale`.
+- **Letter paper (`paper = letter`, default for the MFC-J5010DW):** the helper sends the **62×85 mm ticket page** to SumatraPDF with `-print-settings "noscale,monochrome,disable-auto-rotation,paper=Letter"`. That prints at **100% size** at the **top-left** of a Letter sheet (the `center` option is omitted on purpose). The PDF stays ticket-sized so Sumatra's "print as image" bitmap covers only the ticket, not a blank Letter page.
+- **Label stock (`paper = label`, QL-800):** the 62×85 mm PDF is sent as-is, with `noscale,monochrome`.
 - From **v1.0.2**, `/print` places the ticket on the page if needed, **queues** the Sumatra job, and returns immediately (`202`), so a slow printer cannot stall the website.
 - If the helper is not running, the site falls back to the browser’s print (and `--kiosk-printing` if you still have that on the Chrome shortcut). Once a ticket has been sent to the helper, the site will not also call the browser print dialog; it shows **Print with browser** only if you need it.
 
@@ -105,6 +105,9 @@ Helper **v1.0.1 and later** looks there automatically (`%LOCALAPPDATA%\SumatraPD
    `Stop-Process -Name ice-fish-print -ErrorAction SilentlyContinue; Start-Process "$env:LOCALAPPDATA\IceFishPrint\ice-fish-print.exe" -WorkingDirectory "$env:LOCALAPPDATA\IceFishPrint" -WindowStyle Minimized`
 
    Then refresh the Weigh-in screen (or visit `/status` again). You can also re-run `install-startup.ps1` from a new unzip; it stops the old helper, keeps your existing `config.txt`, and starts the new exe.
+
+**A ticket takes a minute or two, or the Windows queue shows a ~33 MB job.**  
+SumatraPDF always prints a page as a bitmap at the printer's DPI. Helper versions before 1.0.3 first pasted the ticket onto a full US Letter PDF, so the spool was a whole Letter sheet in color (about 33.6 MB at 300 DPI CMYK — 8.5×11 in × 300 × 300 × 4 bytes). v1.0.3 prints the 62×85 mm ticket page in **monochrome** on Letter paper instead, which should be about 90 KB (1-bit) to 1 MB (if the driver still rasters a full Letter page in black and white). Upgrade the helper. If a driver then centers or shifts the ticket, you can temporarily set `paper = letter-page` in `config.txt` (the old full-page layout; it will be slow again) and let us know.
 
 **Two copies of every ticket (helper job plus a Chrome job).**  
 The site should use only the helper when it is ready, and must not also call the browser print dialog. Upgrade the website (refresh Weigh-in) and the helper to **v1.0.2** or later. If the helper ever shows an error after a ticket was sent, use **Print with browser** only when nothing came out of the printer — do not press it after a successful helper job.

@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	helperVersion  = "1.0.2"
+	helperVersion  = "1.0.3"
 	defaultPort    = "17777"
 	defaultPrinter = "Brother MFC-J5010DW Printer"
 	maxPDFBytes    = 2 << 20 // 2 MB
@@ -159,7 +159,7 @@ func loadConfig(path string) (Config, error) {
 			}
 		case "paper":
 			v = strings.ToLower(v)
-			if v == "letter" || v == "label" {
+			if v == "letter" || v == "label" || v == "letter-page" {
 				cfg.Paper = v
 			}
 		case "sumatra", "sumatrapdf":
@@ -454,7 +454,12 @@ func (h *handler) print(w http.ResponseWriter, r *http.Request) {
 
 	printPath := src.Name()
 	alsoRemove := ""
-	if h.cfg.Paper == "letter" && !isLetterPDF(src.Name()) {
+	// Default letter mode keeps the 62x85 mm ticket page so Sumatra only
+	// rasterizes the ticket (a full Letter bitmap at 300 DPI CMYK is ~33 MB
+	// and can take minutes on a network inkjet). "letter-page" is the old
+	// composite, kept as a fallback if a driver will not place a small page
+	// at the top-left of Letter stock.
+	if h.cfg.Paper == "letter-page" && !isLetterPDF(src.Name()) {
 		out, err := os.CreateTemp("", "ice-fish-letter-*.pdf")
 		if err != nil {
 			os.Remove(src.Name())
@@ -540,6 +545,20 @@ func placeTicketOnLetter(ticketPath, outPath string) error {
 	return api.AddWatermarksFile(letter.Name(), outPath, nil, wm, nil)
 }
 
+// sumatraPrintSettings asks Sumatra to print the ticket at 100% size, not
+// centered, and in black-and-white. The page itself stays 62x85 mm so the
+// "print as image" bitmap covers only the ticket, not a full Letter sheet.
+// paper=Letter tells the printer the stock is Letter; omitting "center"
+// leaves the small page at the top-left (Sumatra's "center" option is only
+// a horizontal shift).
+func sumatraPrintSettings(paper string) string {
+	parts := []string{"noscale", "monochrome", "disable-auto-rotation"}
+	if paper == "letter" || paper == "letter-page" {
+		parts = append(parts, "paper=Letter")
+	}
+	return strings.Join(parts, ",")
+}
+
 func (h *handler) runPrint(pdfPath string) error {
 	if h.cfg.PrintCommand != "" {
 		cmd := exec.Command(h.cfg.PrintCommand, pdfPath)
@@ -553,10 +572,7 @@ func (h *handler) runPrint(pdfPath string) error {
 	if h.sumatra == "" {
 		return fmt.Errorf("SumatraPDF not found. Install it from https://www.sumatrapdfreader.org/ and set the path in config.txt")
 	}
-	settings := "noscale"
-	if h.cfg.Paper == "letter" {
-		settings = "noscale,paper=Letter"
-	}
+	settings := sumatraPrintSettings(h.cfg.Paper)
 	cmd := exec.Command(h.sumatra, "-print-to", h.cfg.Printer, "-silent", "-print-settings", settings, pdfPath)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

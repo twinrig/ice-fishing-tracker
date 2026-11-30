@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -206,7 +207,7 @@ func TestHTTPStatusPrintAndCORS(t *testing.T) {
 		}
 	})
 
-	t.Run("print letter places ticket on letter page", func(t *testing.T) {
+	t.Run("print letter keeps the 62x85 mm ticket page", func(t *testing.T) {
 		ticket := filepath.Join(dir, "ticket.pdf")
 		writeTestPDF(t, ticket, 62, 85)
 		raw, err := os.ReadFile(ticket)
@@ -226,7 +227,6 @@ func TestHTTPStatusPrintAndCORS(t *testing.T) {
 			t.Fatalf("status %d %s", res.StatusCode, b)
 		}
 		last := filepath.Join(outDir, "last.pdf")
-		// mock may need a moment
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := os.Stat(last); err == nil {
@@ -234,9 +234,15 @@ func TestHTTPStatusPrintAndCORS(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		if !isLetterPDF(last) {
-			dims, err := api.PageDimsFile(last)
-			t.Fatalf("printed file should be US Letter (ticket placed top-left); dims=%v err=%v", dims, err)
+		if isLetterPDF(last) {
+			t.Fatal("letter mode should not paste the ticket onto a full Letter page (that makes a 33 MB color spool)")
+		}
+		dims, err := api.PageDimsFile(last)
+		if err != nil || len(dims) == 0 {
+			t.Fatalf("dims %v %v", dims, err)
+		}
+		if !approx(dims[0].Width, 62.0*72.0/25.4) || !approx(dims[0].Height, 85.0*72.0/25.4) {
+			t.Fatalf("letter mode should keep 62x85 mm, got %+v", dims[0])
 		}
 	})
 
@@ -598,4 +604,68 @@ func TestPrintReturnsBeforeSlowCommand(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("queued print never produced a file")
+}
+
+func TestSumatraPrintSettings(t *testing.T) {
+	letter := sumatraPrintSettings("letter")
+	if letter != "noscale,monochrome,disable-auto-rotation,paper=Letter" {
+		t.Fatalf("letter settings: %q", letter)
+	}
+	if strings.Contains(letter, "center") {
+		t.Fatal("center would shift the ticket on the page")
+	}
+	label := sumatraPrintSettings("label")
+	if label != "noscale,monochrome,disable-auto-rotation" {
+		t.Fatalf("label settings: %q", label)
+	}
+	if !strings.Contains(sumatraPrintSettings("letter-page"), "paper=Letter") {
+		t.Fatal("letter-page should still set paper=Letter")
+	}
+}
+
+func TestLetterPageLayoutStillComposites(t *testing.T) {
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	if err := os.Mkdir(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mock := filepath.Join(dir, "mock-print.sh")
+	if err := os.WriteFile(mock, []byte("#!/bin/sh\ncp \"$1\" \""+outDir+"/last.pdf\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := &handler{cfg: Config{Printer: "Brother MFC-J5010DW Printer", Paper: "letter-page", PrintCommand: mock, LogFile: filepath.Join(dir, "t.log")}, exeDir: dir}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/print", h.withCORS(h.print))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, mux)
+	ticket := filepath.Join(dir, "ticket.pdf")
+	writeTestPDF(t, ticket, 62, 85)
+	raw, _ := os.ReadFile(ticket)
+	req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/print", bytes.NewReader(raw))
+	req.Header.Set("Origin", "http://127.0.0.1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("status %d %s", res.StatusCode, b)
+	}
+	last := filepath.Join(outDir, "last.pdf")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(last); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !isLetterPDF(last) {
+		dims, err := api.PageDimsFile(last)
+		t.Fatalf("letter-page fallback should paste onto US Letter; dims=%v err=%v", dims, err)
+	}
 }

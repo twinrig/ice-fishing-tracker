@@ -247,8 +247,8 @@ On the Windows weigh-in PC, install the **local print helper** so tickets print 
 It is a small program that runs only on that PC (`127.0.0.1`). Full install, test and troubleshooting steps:
 [print-helper/README.md](print-helper/README.md). Download the Windows zip from the repo's **Releases** page.
 
-- **Alpha testing** uses a **Brother MFC-J5010DW** inkjet on **letter paper**. The helper places the 62×85 mm ticket
-  at the **top-left** of the page at **actual size**, with no scaling or rotation. Check the exact printer name in
+- **Alpha testing** uses a **Brother MFC-J5010DW** inkjet on **letter paper**. The helper prints the 62×85 mm ticket
+  at the **top-left** of the page at **actual size**, in black and white, with no scaling or rotation. Check the exact printer name in
   Windows **Printers & scanners** (it is often `Brother MFC-J5010DW Printer`) and put that name in the helper's
   `config.txt`.
 - **Tournament day** uses the **Brother QL-800** with **62 mm DK-22205** tape. In `config.txt` set
