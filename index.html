@@ -11,6 +11,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@3.0.4/dist/jspdf.umd.min.js"></script>
 <style>
   /* ===== Brand colors, sampled from the Catfish Bay / Ice Fish Fest logos. Tweak these to re-theme the site. ===== */
   :root {
@@ -366,6 +367,13 @@
           <label class="flex items-center gap-2" title="Saved on this laptop only"><input type="checkbox" id="autoPrint" checked onchange="setAutoPrint(this.checked)"> Auto-print tickets</label>
           <button id="reprintLastBtn" onclick="reprintLastTicket()" class="border px-3 py-1.5 rounded-lg disabled:opacity-40" disabled>🖨 Reprint last ticket</button>
         </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">
+          <span id="printerStatus" class="text-slate-600">Checking printer…</span>
+          <span class="flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-1 text-slate-600" title="Saved on this laptop only"><input type="checkbox" id="usePrintHelper" checked onchange="setUsePrintHelper(this.checked)"> Local print helper</label>
+            <button type="button" onclick="testPrintTicket()" class="border px-3 py-1.5 rounded-lg">Test print</button>
+          </span>
+        </div>
         <div id="weighMsg" class="mt-2 text-sm"></div>
       </div>
       <div class="bg-white rounded-xl shadow p-4 md:p-6">
@@ -618,7 +626,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261129a"></script>
-<script src="app.js?v=20261129a"></script>
+<script src="config.js?v=20261129b"></script>
+<script src="app.js?v=20261129b"></script>
 </body>
 </html>

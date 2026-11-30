@@ -538,7 +538,7 @@ function showTab(name) {
   if (name !== 'display') stopDisplay();
   refreshViews(); restartPolling();
   if (name === 'participants') $('checkNum').focus();
-  if (name === 'weighin') $('scanNum').focus();
+  if (name === 'weighin') { $('scanNum').focus(); startHelperPoll(); } else stopHelperPoll();
   if (name === 'display') startDisplay();
   if (name === 'issues') loadIssues();
 }
@@ -1181,8 +1181,8 @@ function printParticipantCard(p) {
   }, 30);
 }
 // Weigh ticket: sized for a Brother QL-800 with 62mm continuous tape (see @page ticket in index.html), black only.
-function weighTicketHtml(p, c, { reprint = false, weigher = '' } = {}) {
-  const sp = S.species.find(s => s.id === c.species_id)?.name || '';
+function weighTicketHtml(p, c, { reprint = false, weigher = '', test = false } = {}) {
+  const sp = S.species.find(s => s.id === c.species_id)?.name || (test ? 'TEST' : '');
   const when = c.weighed_at ? new Date(c.weighed_at) : new Date();
   const dt = when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' +
     when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -1190,7 +1190,7 @@ function weighTicketHtml(p, c, { reprint = false, weigher = '' } = {}) {
   return `<div class="print-ticket">
       <img src="assets/logo-ice-fish-fest.jpg" alt="" class="tk-logo">
       <div class="tk-event">${esc(S.t?.name || 'Ice Fish Fest')}</div>
-      <div class="tk-title">WEIGH TICKET${reprint ? ' – REPRINT' : ''}</div>
+      <div class="tk-title">${test ? 'TEST PRINT' : 'WEIGH TICKET'}${!test && reprint ? ' – REPRINT' : ''}</div>
       <div class="tk-no">${c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket'} <span class="tk-code">${ticketCode(c)}</span></div>
       <div class="tk-name">${esc(p.display_name)}</div>
       <div class="tk-badge">Badge ${esc(p.participant_code || 'pending')}${p.age_group ? ' • ' + esc(p.age_group) : ''}</div>
@@ -1203,14 +1203,147 @@ function weighTicketHtml(p, c, { reprint = false, weigher = '' } = {}) {
 }
 function autoPrintOn() { return LS.get('ift.autoPrint', true) !== false; }
 function setAutoPrint(on) { LS.set('ift.autoPrint', !!on); }
-// Prints straight from the hidden print-only #printArea (no preview), so the worker stays on the weigh-in screen.
-// Chrome/Edge started with --kiosk-printing skip the dialog and print to the default printer.
+function usePrintHelper() { return LS.get('ift.usePrintHelper', true) !== false; }
+function setUsePrintHelper(on) {
+  LS.set('ift.usePrintHelper', !!on);
+  if ($('usePrintHelper')) $('usePrintHelper').checked = !!on;
+  helperStatus(true);
+}
+function helperUrl() { return (CFG.printHelperUrl || 'http://127.0.0.1:17777').replace(/\/$/, ''); }
+function shortPrinterName(s) {
+  return String(s || '').replace(/^Brother\s+/i, '').replace(/\s+Printer$/i, '').trim() || s || 'printer';
+}
+function updatePrinterStatus() {
+  const el = $('printerStatus'); if (!el) return;
+  if (!usePrintHelper()) { el.textContent = 'Using browser print'; el.className = 'text-slate-600'; return; }
+  const st = S.helper && S.helper.status;
+  if (!S.helper) { el.textContent = 'Checking printer…'; el.className = 'text-slate-600'; return; }
+  if (!st || !st.ok) { el.textContent = 'Using browser print'; el.className = 'text-slate-600'; return; }
+  if (!st.sumatra_found) { el.textContent = 'Print helper running — install SumatraPDF'; el.className = 'text-amber-700'; return; }
+  if (!st.printer_found) { el.textContent = 'Printer not found: ' + (st.printer || ''); el.className = 'text-amber-700'; return; }
+  el.textContent = 'Printer: ' + shortPrinterName(st.printer) + ' ready';
+  el.className = 'text-green-700';
+}
+async function helperStatus(force) {
+  if (!usePrintHelper()) { S.helper = { at: Date.now(), status: null }; updatePrinterStatus(); return null; }
+  if (!force && S.helper && (Date.now() - S.helper.at < 15000)) { updatePrinterStatus(); return S.helper.status; }
+  try {
+    const r = await fetch(helperUrl() + '/status', { method: 'GET', cache: 'no-store' });
+    if (!r.ok) throw new Error('status ' + r.status);
+    S.helper = { at: Date.now(), status: await r.json() };
+  } catch (e) {
+    S.helper = { at: Date.now(), status: null };
+  }
+  updatePrinterStatus();
+  return S.helper.status;
+}
+function startHelperPoll() {
+  stopHelperPoll();
+  helperStatus(true);
+  S.helperTimer = setInterval(() => helperStatus(false), 20000);
+}
+function stopHelperPoll() { if (S.helperTimer) { clearInterval(S.helperTimer); S.helperTimer = null; } }
+
+async function ticketLogoDataUrl() {
+  if (ticketLogoDataUrl.cache) return ticketLogoDataUrl.cache;
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = 'assets/logo-ice-fish-fest.jpg';
+    await img.decode();
+    const cnv = document.createElement('canvas');
+    cnv.width = img.naturalWidth; cnv.height = img.naturalHeight;
+    const ctx = cnv.getContext('2d');
+    ctx.filter = 'grayscale(1) contrast(1.4)';
+    ctx.drawImage(img, 0, 0);
+    ticketLogoDataUrl.cache = cnv.toDataURL('image/jpeg', 0.85);
+  } catch (e) {
+    ticketLogoDataUrl.cache = '';
+  }
+  return ticketLogoDataUrl.cache;
+}
+// 62 x 85 mm PDF of the same weigh ticket (for the local print helper).
+async function weighTicketPdf(p, c, opts = {}) {
+  const jsPDF = window.jspdf && window.jspdf.jsPDF;
+  if (!jsPDF) throw new Error('jsPDF is not loaded');
+  const doc = new jsPDF({ unit: 'mm', format: [62, 85], orientation: 'portrait', compress: true });
+  const sp = S.species.find(s => s.id === c.species_id)?.name || (opts.test ? 'TEST' : '');
+  const when = c.weighed_at ? new Date(c.weighed_at) : new Date();
+  const dt = when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' +
+    when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const by = [c.station && 'Station ' + c.station, opts.weigher && 'Weighed by ' + opts.weigher].filter(Boolean).join(' • ');
+  const cx = 31, left = 2, width = 58;
+  let y = 2;
+  const logo = await ticketLogoDataUrl();
+  if (logo) { doc.addImage(logo, 'JPEG', (62 - 34) / 2, y, 34, 17); y += 18; }
+  doc.setTextColor(0, 0, 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text(String(S.t?.name || 'Ice Fish Fest'), cx, y + 3, { align: 'center', maxWidth: width });
+  y += 6;
+  doc.setFontSize(8);
+  doc.text(opts.test ? 'TEST PRINT' : ('WEIGH TICKET' + (opts.reprint ? ' – REPRINT' : '')), cx, y + 3, { align: 'center' });
+  y += 6;
+  doc.setFontSize(10);
+  const no = c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket';
+  doc.text(no + '  ' + ticketCode(c), cx, y + 3, { align: 'center' });
+  y += 8;
+  doc.setFontSize(15);
+  const nameLines = doc.splitTextToSize(String(p.display_name || ''), width);
+  doc.text(nameLines, cx, y + 4, { align: 'center' });
+  y += 5 + nameLines.length * 6;
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(9);
+  const badge = 'Badge ' + (p.participant_code || 'pending') + (p.age_group ? ' • ' + p.age_group : '');
+  doc.text(badge, cx, y, { align: 'center', maxWidth: width });
+  y += 7;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text(String(sp).toUpperCase(), cx, y, { align: 'center', maxWidth: width });
+  y += 9;
+  doc.setFontSize(26);
+  doc.text(formatLbs(c.weight_lbs), cx, y, { align: 'center' });
+  y += 8;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(dt, cx, y, { align: 'center' });
+  y += 5;
+  if (by) { doc.setFontSize(8); doc.text(by, cx, y, { align: 'center', maxWidth: width }); y += 5; }
+  if (c.status === 'voided') {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.rect(left, y, width, 8);
+    doc.text('VOIDED – does not count', cx, y + 5.5, { align: 'center' });
+  }
+  return doc.output('blob');
+}
+async function sendToHelper(pdfBlob) {
+  const r = await fetch(helperUrl() + '/print', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: pdfBlob });
+  let detail = '';
+  try { detail = await r.text(); } catch (e) {}
+  if (!r.ok) throw new Error(detail || ('print failed (' + r.status + ')'));
+}
+
+// Prints from the local helper when it is running; otherwise uses hidden #printArea + window.print
+// (Chrome/Edge started with --kiosk-printing skip the dialog and print to the default printer).
 async function printWeighTicket(p, c, opts = {}) {
   // Online: wait briefly for the server-assigned ticket # so it's on the paper (offline prints the code only).
-  if (!c.ticket_no && S.online && !opts.reprint) {
+  if (!c.ticket_no && S.online && !opts.reprint && !opts.test) {
     for (let i = 0; i < 25 && !c.ticket_no; i++) {
       await new Promise(r => setTimeout(r, 100));
       const live = S.catches.find(x => x.id === c.id); if (live?.ticket_no) c = { ...c, ticket_no: live.ticket_no };
+    }
+  }
+  const st = await helperStatus();
+  if (usePrintHelper() && st && st.ok) {
+    try {
+      const pdf = await weighTicketPdf(p, c, opts);
+      await sendToHelper(pdf);
+      S.printCount = (S.printCount || 0) + 1;
+      setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
+      return 'helper';
+    } catch (e) {
+      console.warn('print helper failed, falling back to browser print', e);
     }
   }
   const area = $('printArea');
@@ -1224,6 +1357,17 @@ async function printWeighTicket(p, c, opts = {}) {
   doPrint();
   if (!S.keepTicketPage) pg.textContent = '';
   setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
+  return 'browser';
+}
+async function testPrintTicket() {
+  const p = { display_name: 'TEST PRINT', participant_code: '0000_00000', age_group: '' };
+  const c = { id: '00000000-0000-0000-0000-000000000001', ticket_no: 0, species_id: '', weight_lbs: 0, weighed_at: new Date().toISOString(), status: 'active', station: 'Test' };
+  try {
+    const via = await printWeighTicket(p, c, { test: true, weigher: 'test' });
+    msg('weighMsg', via === 'helper' ? 'Test ticket sent to the printer.' : 'Test ticket: using browser print.');
+  } catch (e) {
+    msg('weighMsg', 'Test print failed: ' + (e.message || e), false);
+  }
 }
 function reprintLastTicket() {
   const lt = S.lastTicket; if (!lt) return msg('weighMsg', 'No ticket printed on this laptop yet.', false);
@@ -1730,6 +1874,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (BOARD_MODE) { document.body.classList.add('board-mode'); document.title = 'Leaderboard'; }
   $('stationName').value = LS.get('ift.station', '') || '';
   if ($('autoPrint')) $('autoPrint').checked = autoPrintOn();
+  if ($('usePrintHelper')) $('usePrintHelper').checked = usePrintHelper();
   updateReprintBtn();
   renderConn();
   const { data } = await sb.auth.getSession();

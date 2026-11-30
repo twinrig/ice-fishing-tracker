@@ -1,0 +1,22 @@
+# Ice Fish Fest silent print helper
+# This file sits next to ice-fish-print.exe. Restart the helper after you edit it.
+
+# The exact name from Windows Settings → Bluetooth & devices → Printers & scanners.
+# Copy it exactly (it may not match the name on the front of the printer).
+#
+# Alpha testing (letter / A4 inkjet):
+printer = Brother MFC-J5010DW Printer
+# Production (62 mm DK-22205 roll on a QL-800), use these instead:
+# printer = Brother QL-800
+# paper = label
+
+# letter = put the 62x85 mm ticket at the top-left of a US Letter page, actual size, no rotation.
+# label  = send the 62x85 mm page straight to a label printer (QL-800).
+paper = letter
+
+# Port on this PC only (127.0.0.1). Do not change unless the app is also changed.
+port = 17777
+
+# Path to SumatraPDF. Leave blank to use the usual install locations
+# (Program Files, or a SumatraPDF.exe in this folder).
+# sumatra = C:\Program Files\SumatraPDF\SumatraPDF.exe

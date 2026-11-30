@@ -233,7 +233,7 @@ Edits work offline like weigh-ins and sync later; leaderboards update on their o
 - Every edit, void and restore is logged with who (email) and when, showing old → new values (the ticket's
   "Change history"). The weigh-in CSV export includes ticket number, code, note and last-changed time.
 
-## Weigh tickets and auto-print (Brother QL-800)
+## Weigh tickets and auto-print (print helper, MFC-J5010DW or QL-800)
 
 On the Weigh-in screen, **Species** is a two-column grid of large buttons (not a drop-down). Exactly one species
 must be picked before submit; the pick clears after each fish so the next one is chosen fresh. The same buttons
@@ -242,6 +242,21 @@ are on the ticket edit form.
 When the worker enters the weight and hits **Submit & Print Ticket** (or Enter), the weigh-in is saved and the
 ticket prints right away, both online and offline (it's queued and syncs later). There's no preview window; the cursor goes
 back to the participant-number box for the next angler.
+
+On the Windows weigh-in PC, install the **local print helper** so tickets print silently (no Chrome print-preview flash).
+It is a small program that runs only on that PC (`127.0.0.1`). Full install, test and troubleshooting steps:
+[print-helper/README.md](print-helper/README.md). Download the Windows zip from the repo's **Releases** page.
+
+- **Alpha testing** uses a **Brother MFC-J5010DW** inkjet on **letter paper**. The helper places the 62×85 mm ticket
+  at the **top-left** of the page at **actual size**, with no scaling or rotation. Check the exact printer name in
+  Windows **Printers & scanners** (it is often `Brother MFC-J5010DW Printer`) and put that name in the helper's
+  `config.txt`.
+- **Tournament day** uses the **Brother QL-800** with **62 mm DK-22205** tape. In `config.txt` set
+  `printer = Brother QL-800` (use the exact Windows name) and `paper = label`.
+- If the helper is not running, the site **falls back** to the browser print dialog. You can leave
+  `--kiosk-printing` on the Chrome shortcut for that fallback.
+- The Weigh-in screen shows **Printer: … ready** or **Using browser print**, with a **Test print** button and a
+  **Local print helper** checkbox (saved on that laptop).
 
 - **Auto-print tickets** (checkbox on the Weigh-in screen) is **on** by default and saved per laptop. Turn it
   off on a laptop with no printer.
@@ -268,8 +283,12 @@ back to the participant-number box for the next angler.
 4. **Set up Chrome's print dialog once:** open the tracker, record a test fish (or use Reprint), and in the print dialog
    pick **Brother QL-800**, **More settings → Margins: None**, untick **Headers and footers**, Scale **Default**,
    then Print. Chrome remembers these for the site.
-5. **Silent printing (no dialog):** browsers always show the print dialog unless they're started with
-   `--kiosk-printing`. Make a desktop shortcut for the weigh station:
+5. **Preferred silent printing:** install the [local print helper](print-helper/README.md) (SumatraPDF + the
+   Windows zip from Releases, then `install-startup.ps1`). The Weigh-in screen should say the printer is ready;
+   use **Test print**. You do **not** need `--kiosk-printing` while the helper is running.
+6. **Fallback silent printing (no helper):** browsers always show the print dialog unless they're started with
+   `--kiosk-printing`. You can keep this shortcut even after installing the helper; it is only used if the helper
+   is not running. Make a desktop shortcut for the weigh station:
    - Right-click the desktop → New → Shortcut → Target (Chrome):
      `"C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --user-data-dir="C:\IceFishWeigh" https://twinrig.github.io/ice-fishing-tracker/?tab=weighin`
    - Edge works the same way:
@@ -280,7 +299,7 @@ back to the participant-number box for the next angler.
      (step 4), so set those first. If tickets come out tiny or blank, open the dialog once without the flag and
      re-check Margins None / paper 62mm.
    - Optional: add `--kiosk` too for a full-screen station (exit with Alt+F4).
-6. Test: weigh a test fish. A ticket should print with no dialog, and the cursor should go back to the number box.
+7. Test: click **Test print**, then weigh a test fish. A ticket should print with no dialog, and the cursor should go back to the number box.
 
 On a Mac or Linux laptop the flag is the same, e.g.
 `open -na "Google Chrome" --args --kiosk-printing --user-data-dir=$HOME/IceFishWeigh https://twinrig.github.io/ice-fishing-tracker/?tab=weighin`.

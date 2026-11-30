@@ -1,0 +1,435 @@
+// Ice Fish Fest local print helper.
+// Listens only on 127.0.0.1 and silently prints weigh-in ticket PDFs
+// through SumatraPDF to a named Windows printer.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-pdf/fpdf"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+)
+
+const (
+	helperVersion = "1.0.0"
+	defaultPort   = "17777"
+	defaultPrinter = "Brother MFC-J5010DW Printer"
+	maxPDFBytes   = 2 << 20 // 2 MB
+)
+
+type Config struct {
+	Port         string
+	Printer      string
+	Paper        string // "letter" (inkjet) or "label" (QL-800 62mm roll)
+	Sumatra      string
+	PrintCommand string // testing: command that receives the PDF path as its last argument
+	LogFile      string
+}
+
+func defaultConfig() Config {
+	return Config{
+		Port:    defaultPort,
+		Printer: defaultPrinter,
+		Paper:   "letter",
+	}
+}
+
+func main() {
+	cfgPath := flag.String("config", "", "path to config.txt (defaults to the folder that contains this program)")
+	flag.Parse()
+
+	exeDir, err := exeDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *cfgPath == "" {
+		*cfgPath = filepath.Join(exeDir, "config.txt")
+	}
+	cfg, err := loadConfig(*cfgPath)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if err := setupLog(cfg, exeDir); err != nil {
+		log.Fatalf("log: %v", err)
+	}
+
+	sumatra := findSumatra(cfg, exeDir)
+	log.Printf("ice-fish-print %s starting on 127.0.0.1:%s printer=%q paper=%s sumatra=%q",
+		helperVersion, cfg.Port, cfg.Printer, cfg.Paper, sumatra)
+
+	h := &handler{cfg: cfg, exeDir: exeDir, sumatra: sumatra}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", h.withCORS(h.status))
+	mux.HandleFunc("/print", h.withCORS(h.print))
+	mux.HandleFunc("/", h.withCORS(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		h.status(w, r)
+	}))
+
+	addr := net.JoinHostPort("127.0.0.1", cfg.Port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatalf("cannot listen on %s (is the helper already running?): %v", addr, err)
+	}
+	log.Printf("listening on http://%s  (GET /status to check)", addr)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
+	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+		log.Fatal(err)
+	}
+}
+
+func exeDir() (string, error) {
+	p, err := os.Executable()
+	if err != nil {
+		return os.Getwd()
+	}
+	p, err = filepath.EvalSymlinks(p)
+	if err != nil {
+		return filepath.Dir(p), nil
+	}
+	return filepath.Dir(p), nil
+}
+
+func setupLog(cfg Config, exeDir string) error {
+	path := cfg.LogFile
+	if path == "" {
+		path = filepath.Join(exeDir, "print-helper.log")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	log.SetOutput(io.MultiWriter(os.Stdout, f))
+	log.SetFlags(log.Ldate | log.Ltime)
+	return nil
+}
+
+func loadConfig(path string) (Config, error) {
+	cfg := defaultConfig()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			log.Printf("no config file at %s – using defaults (printer %q, paper %s)", path, cfg.Printer, cfg.Paper)
+			return cfg, nil
+		}
+		return cfg, err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.ToLower(strings.TrimSpace(k))
+		v = strings.Trim(strings.TrimSpace(v), `"'`)
+		switch k {
+		case "port":
+			if v != "" {
+				cfg.Port = v
+			}
+		case "printer":
+			if v != "" {
+				cfg.Printer = v
+			}
+		case "paper":
+			v = strings.ToLower(v)
+			if v == "letter" || v == "label" {
+				cfg.Paper = v
+			}
+		case "sumatra", "sumatrapdf":
+			cfg.Sumatra = v
+		case "print_command", "print-command":
+			cfg.PrintCommand = v
+		case "log", "log_file", "logfile":
+			cfg.LogFile = v
+		}
+	}
+	return cfg, nil
+}
+
+func findSumatra(cfg Config, exeDir string) string {
+	cands := []string{cfg.Sumatra, filepath.Join(exeDir, "SumatraPDF.exe")}
+	if runtime.GOOS == "windows" {
+		cands = append(cands,
+			`C:\Program Files\SumatraPDF\SumatraPDF.exe`,
+			`C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe`,
+		)
+	}
+	for _, p := range cands {
+		if p == "" {
+			continue
+		}
+		if st, err := os.Stat(p); err == nil && !st.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
+type handler struct {
+	cfg     Config
+	exeDir  string
+	sumatra string
+	mu      sync.Mutex
+}
+
+func (h *handler) withCORS(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && !allowedOrigin(origin) {
+			log.Printf("rejected origin %q from %s %s", origin, r.RemoteAddr, r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"ok":false,"error":"origin not allowed"}`)
+			return
+		}
+		if origin != "" && allowedOrigin(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+		}
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		w.Header().Set("Access-Control-Max-Age", "86400")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func allowedOrigin(o string) bool {
+	u, err := url.Parse(o)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if u.Scheme == "https" && u.Host == "twinrig.github.io" {
+		return true
+	}
+	if u.Scheme == "http" {
+		host := u.Hostname()
+		if host == "127.0.0.1" || host == "localhost" || host == "::1" {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *handler) status(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	found, err := h.printerExists()
+	if err != nil {
+		log.Printf("printer check: %v", err)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":             true,
+		"version":        helperVersion,
+		"printer":        h.cfg.Printer,
+		"printer_found":  found,
+		"paper":          h.cfg.Paper,
+		"sumatra":        h.sumatra,
+		"sumatra_found":  h.cfg.PrintCommand != "" || h.sumatra != "",
+	})
+}
+
+func (h *handler) print(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPDFBytes)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		httpJSON(w, http.StatusRequestEntityTooLarge, "file too large (max 2 MB)")
+		return
+	}
+	if !bytes.HasPrefix(body, []byte("%PDF")) {
+		httpJSON(w, http.StatusBadRequest, "body must be a PDF")
+		return
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	src, err := os.CreateTemp("", "ice-fish-ticket-*.pdf")
+	if err != nil {
+		httpJSON(w, http.StatusInternalServerError, "could not write temp file")
+		return
+	}
+	src.Close()
+	defer os.Remove(src.Name())
+	if err := os.WriteFile(src.Name(), body, 0o600); err != nil {
+		httpJSON(w, http.StatusInternalServerError, "could not write temp file")
+		return
+	}
+
+	printPath := src.Name()
+	if h.cfg.Paper == "letter" && !isLetterPDF(src.Name()) {
+		out, err := os.CreateTemp("", "ice-fish-letter-*.pdf")
+		if err != nil {
+			httpJSON(w, http.StatusInternalServerError, "could not write letter page")
+			return
+		}
+		out.Close()
+		defer os.Remove(out.Name())
+		if err := placeTicketOnLetter(src.Name(), out.Name()); err != nil {
+			log.Printf("letter layout: %v", err)
+			httpJSON(w, http.StatusInternalServerError, "could not place the ticket on letter paper")
+			return
+		}
+		printPath = out.Name()
+	}
+
+	if err := h.runPrint(printPath); err != nil {
+		log.Printf("print failed (%d bytes): %v", len(body), err)
+		httpJSON(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	log.Printf("printed %d bytes to %q paper=%s", len(body), h.cfg.Printer, h.cfg.Paper)
+	httpJSON(w, http.StatusOK, "")
+}
+
+func httpJSON(w http.ResponseWriter, code int, errMsg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	if errMsg == "" {
+		fmt.Fprint(w, `{"ok":true}`)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": errMsg})
+}
+
+func isLetterPDF(path string) bool {
+	dims, err := api.PageDimsFile(path)
+	if err != nil || len(dims) == 0 {
+		return false
+	}
+	w, h := dims[0].Width, dims[0].Height
+	// US Letter is 612 x 792 pt; allow a little tolerance and landscape swap.
+	return (approx(w, 612) && approx(h, 792)) || (approx(w, 792) && approx(h, 612))
+}
+
+func approx(a, b float64) bool {
+	if a > b {
+		return a-b < 6
+	}
+	return b-a < 6
+}
+
+// placeTicketOnLetter pastes a 62x85 mm (or any smaller) ticket at the top-left
+// of a US Letter page at 100% size, with no rotation.
+func placeTicketOnLetter(ticketPath, outPath string) error {
+	letter, err := os.CreateTemp("", "ice-fish-blank-letter-*.pdf")
+	if err != nil {
+		return err
+	}
+	letter.Close()
+	defer os.Remove(letter.Name())
+
+	pdf := fpdf.New("P", "pt", "Letter", "")
+	pdf.AddPage()
+	if err := pdf.OutputFileAndClose(letter.Name()); err != nil {
+		return err
+	}
+
+	// pos:tl, scale 1 abs = original size, rot 0. off 0 0 is the page corner.
+	wm, err := api.PDFWatermark(ticketPath, "rot:0, scale:1 abs, pos:tl, off:0 0", true, false, types.POINTS)
+	if err != nil {
+		return err
+	}
+	return api.AddWatermarksFile(letter.Name(), outPath, nil, wm, nil)
+}
+
+func (h *handler) runPrint(pdfPath string) error {
+	if h.cfg.PrintCommand != "" {
+		cmd := exec.Command(h.cfg.PrintCommand, pdfPath)
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		return runWithTimeout(cmd, 60*time.Second)
+	}
+	if runtime.GOOS != "windows" {
+		return fmt.Errorf("no print_command configured (SumatraPDF is Windows-only)")
+	}
+	if h.sumatra == "" {
+		return fmt.Errorf("SumatraPDF not found. Install it from https://www.sumatrapdfreader.org/ and set the path in config.txt")
+	}
+	settings := "noscale"
+	if h.cfg.Paper == "letter" {
+		settings = "noscale,paper=Letter"
+	}
+	cmd := exec.Command(h.sumatra, "-print-to", h.cfg.Printer, "-silent", "-print-settings", settings, pdfPath)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return runWithTimeout(cmd, 60*time.Second)
+}
+
+func runWithTimeout(cmd *exec.Cmd, d time.Duration) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(d):
+		_ = cmd.Process.Kill()
+		return fmt.Errorf("print timed out after %s", d)
+	}
+}
+
+func (h *handler) printerExists() (bool, error) {
+	if h.cfg.PrintCommand != "" {
+		if v := os.Getenv("ICE_FISH_MOCK_PRINTER_MISSING"); v == "1" || strings.EqualFold(v, "true") {
+			return false, nil
+		}
+		return true, nil
+	}
+	if runtime.GOOS != "windows" {
+		return false, nil
+	}
+	// List printer names and compare, ignoring case and extra spaces.
+	cmd := exec.Command("powershell", "-NoProfile", "-Command",
+		"Get-Printer | ForEach-Object { $_.Name }")
+	out, err := cmd.Output()
+	if err != nil {
+		return false, err
+	}
+	want := normalizeName(h.cfg.Printer)
+	for _, line := range strings.Split(string(out), "\n") {
+		if normalizeName(line) == want && want != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func normalizeName(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+}

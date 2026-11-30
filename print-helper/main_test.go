@@ -1,0 +1,310 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/go-pdf/fpdf"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+)
+
+func TestAllowedOrigin(t *testing.T) {
+	allow := []string{
+		"https://twinrig.github.io",
+		"http://127.0.0.1",
+		"http://127.0.0.1:8765",
+		"http://localhost:8080",
+		"http://[::1]:9000",
+	}
+	deny := []string{
+		"https://evil.example",
+		"http://twinrig.github.io",
+		"https://twinrig.github.io.evil.com",
+		"https://example.com",
+		"file://",
+		"",
+	}
+	for _, o := range allow {
+		if !allowedOrigin(o) {
+			t.Errorf("should allow %q", o)
+		}
+	}
+	for _, o := range deny {
+		if allowedOrigin(o) {
+			t.Errorf("should deny %q", o)
+		}
+	}
+}
+
+func TestLoadConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.txt")
+	if err := os.WriteFile(path, []byte(`
+# comment
+printer = Brother MFC-J5010DW Printer
+paper = letter
+port = 17778
+print_command = /bin/true
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Printer != "Brother MFC-J5010DW Printer" || cfg.Paper != "letter" || cfg.Port != "17778" || cfg.PrintCommand != "/bin/true" {
+		t.Fatalf("unexpected config: %+v", cfg)
+	}
+}
+
+
+func TestPlaceTicketOnLetter(t *testing.T) {
+	dir := t.TempDir()
+	ticket := filepath.Join(dir, "ticket.pdf")
+	letter := filepath.Join(dir, "letter.pdf")
+	writeTestPDF(t, ticket, 62, 85)
+	if err := placeTicketOnLetter(ticket, letter); err != nil {
+		t.Fatal(err)
+	}
+	if !isLetterPDF(letter) {
+		dims, err := api.PageDimsFile(letter)
+		t.Fatalf("output is not US Letter: dims=%v err=%v", dims, err)
+	}
+	if isLetterPDF(ticket) {
+		t.Fatal("the 62x85 mm ticket should not look like Letter")
+	}
+}
+
+func writeTestPDF(t *testing.T, path string, wmm, hmm float64) {
+	t.Helper()
+	pdf := fpdf.NewCustom(&fpdf.InitType{UnitStr: "mm", Size: fpdf.SizeType{Wd: wmm, Ht: hmm}})
+	pdf.AddPage()
+	pdf.SetFont("Helvetica", "B", 16)
+	pdf.Cell(40, 10, "TEST TICKET")
+	if err := pdf.OutputFileAndClose(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+
+// Integration: spin the real server in-process by listening like main does.
+func TestHTTPStatusPrintAndCORS(t *testing.T) {
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	if err := os.Mkdir(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mock := filepath.Join(dir, "mock-print.sh")
+	script := "#!/bin/sh\ncp \"$1\" \"" + outDir + "/last.pdf\"\n"
+	if err := os.WriteFile(mock, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		Port:         "0",
+		Printer:      "Brother MFC-J5010DW Printer",
+		Paper:        "letter",
+		PrintCommand: mock,
+		LogFile:      filepath.Join(dir, "t.log"),
+	}
+
+	h := &handler{cfg: cfg, exeDir: dir, sumatra: ""}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", h.withCORS(h.status))
+	mux.HandleFunc("/print", h.withCORS(h.print))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go http.Serve(ln, mux)
+	base := "http://" + ln.Addr().String()
+
+	t.Run("status", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodGet, base+"/status", nil)
+		req.Header.Set("Origin", "https://twinrig.github.io")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+		if res.Header.Get("Access-Control-Allow-Origin") != "https://twinrig.github.io" {
+			t.Fatalf("CORS origin: %q", res.Header.Get("Access-Control-Allow-Origin"))
+		}
+		if res.Header.Get("Access-Control-Allow-Private-Network") != "true" {
+			t.Fatal("missing PNA header on GET")
+		}
+		var body map[string]any
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["ok"] != true || body["printer"] != "Brother MFC-J5010DW Printer" || body["paper"] != "letter" {
+			t.Fatalf("body %+v", body)
+		}
+		if body["printer_found"] != true {
+			t.Fatalf("expected printer_found with mock command, got %+v", body)
+		}
+	})
+
+	t.Run("preflight PNA", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodOptions, base+"/print", nil)
+		req.Header.Set("Origin", "https://twinrig.github.io")
+		req.Header.Set("Access-Control-Request-Method", "POST")
+		req.Header.Set("Access-Control-Request-Private-Network", "true")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusNoContent {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+		if res.Header.Get("Access-Control-Allow-Private-Network") != "true" {
+			t.Fatal("missing Access-Control-Allow-Private-Network on preflight")
+		}
+		if res.Header.Get("Access-Control-Allow-Origin") != "https://twinrig.github.io" {
+			t.Fatal("missing Allow-Origin on preflight")
+		}
+	})
+
+	t.Run("reject bad origin", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodGet, base+"/status", nil)
+		req.Header.Set("Origin", "https://evil.example")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	})
+
+	t.Run("reject non-pdf", func(t *testing.T) {
+		req, _ := http.NewRequest(http.MethodPost, base+"/print", bytes.NewReader([]byte("hello")))
+		req.Header.Set("Origin", "http://127.0.0.1:8765")
+		req.Header.Set("Content-Type", "application/pdf")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	})
+
+	t.Run("print letter places ticket on letter page", func(t *testing.T) {
+		ticket := filepath.Join(dir, "ticket.pdf")
+		writeTestPDF(t, ticket, 62, 85)
+		raw, err := os.ReadFile(ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest(http.MethodPost, base+"/print", bytes.NewReader(raw))
+		req.Header.Set("Origin", "https://twinrig.github.io")
+		req.Header.Set("Content-Type", "application/pdf")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		if res.StatusCode != 200 {
+			t.Fatalf("status %d %s", res.StatusCode, b)
+		}
+		last := filepath.Join(outDir, "last.pdf")
+		// mock may need a moment
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(last); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if !isLetterPDF(last) {
+			dims, err := api.PageDimsFile(last)
+			t.Fatalf("printed file should be US Letter (ticket placed top-left); dims=%v err=%v", dims, err)
+		}
+	})
+
+	t.Run("too large", func(t *testing.T) {
+		big := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("x"), maxPDFBytes+10)...)
+		req, _ := http.NewRequest(http.MethodPost, base+"/print", bytes.NewReader(big))
+		req.Header.Set("Origin", "http://localhost:1")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != http.StatusRequestEntityTooLarge && res.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status %d, want 413", res.StatusCode)
+		}
+	})
+}
+
+func TestListenIsLoopbackOnly(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	host, _, _ := net.SplitHostPort(ln.Addr().String())
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		t.Fatalf("listen addr %s is not loopback", ln.Addr())
+	}
+}
+
+func TestLabelPaperDoesNotResize(t *testing.T) {
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	_ = os.Mkdir(outDir, 0o755)
+	mock := filepath.Join(dir, "mock-print.sh")
+	if err := os.WriteFile(mock, []byte("#!/bin/sh\ncp \"$1\" \""+outDir+"/last.pdf\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := &handler{cfg: Config{Printer: "Brother QL-800", Paper: "label", PrintCommand: mock, LogFile: filepath.Join(dir, "t.log")}, exeDir: dir}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/print", h.withCORS(h.print))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, mux)
+	ticket := filepath.Join(dir, "ticket.pdf")
+	writeTestPDF(t, ticket, 62, 85)
+	raw, _ := os.ReadFile(ticket)
+	req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/print", bytes.NewReader(raw))
+	req.Header.Set("Origin", "http://127.0.0.1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("status %d %s", res.StatusCode, b)
+	}
+	dims, err := api.PageDimsFile(filepath.Join(outDir, "last.pdf"))
+	if err != nil || len(dims) == 0 {
+		t.Fatalf("dims %v %v", dims, err)
+	}
+	// 62mm = 175.75 pt, 85mm = 240.94 pt
+	if !approx(dims[0].Width, 62.0*72.0/25.4) || !approx(dims[0].Height, 85.0*72.0/25.4) {
+		t.Fatalf("QL/label path should keep 62x85 mm, got %+v", dims[0])
+	}
+}
+
+// Keep the compiler happy if exec is unused in some build tags.
+var _ = exec.Command

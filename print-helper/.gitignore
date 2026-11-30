@@ -1,0 +1,6 @@
+dist/
+*.exe
+print-helper.log
+*.log
+testdata/out/
+test/
