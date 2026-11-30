@@ -1219,7 +1219,7 @@ function updatePrinterStatus() {
   const st = S.helper && S.helper.status;
   if (!S.helper) { el.textContent = 'Checking printer…'; el.className = 'text-slate-600'; return; }
   if (!st || !st.ok) { el.textContent = 'Using browser print'; el.className = 'text-slate-600'; return; }
-  if (!st.sumatra_found) { el.textContent = 'Print helper running — install SumatraPDF'; el.className = 'text-amber-700'; return; }
+  if (!st.sumatra_found) { el.textContent = 'SumatraPDF not found — open 127.0.0.1:17777/status'; el.className = 'text-amber-700'; return; }
   if (!st.printer_found) { el.textContent = 'Printer not found: ' + (st.printer || ''); el.className = 'text-amber-700'; return; }
   el.textContent = 'Printer: ' + shortPrinterName(st.printer) + ' ready';
   el.className = 'text-green-700';

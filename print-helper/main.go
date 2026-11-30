@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -27,10 +28,10 @@ import (
 )
 
 const (
-	helperVersion = "1.0.0"
-	defaultPort   = "17777"
+	helperVersion  = "1.0.1"
+	defaultPort    = "17777"
 	defaultPrinter = "Brother MFC-J5010DW Printer"
-	maxPDFBytes   = 2 << 20 // 2 MB
+	maxPDFBytes    = 2 << 20 // 2 MB
 )
 
 type Config struct {
@@ -69,11 +70,14 @@ func main() {
 		log.Fatalf("log: %v", err)
 	}
 
-	sumatra := findSumatra(cfg, exeDir)
+	found := findSumatra(cfg, exeDir)
 	log.Printf("ice-fish-print %s starting on 127.0.0.1:%s printer=%q paper=%s sumatra=%q",
-		helperVersion, cfg.Port, cfg.Printer, cfg.Paper, sumatra)
+		helperVersion, cfg.Port, cfg.Printer, cfg.Paper, found.Path)
+	if found.Path == "" {
+		log.Printf("SumatraPDF not found; tried: %s", strings.Join(found.Tried, " | "))
+	}
 
-	h := &handler{cfg: cfg, exeDir: exeDir, sumatra: sumatra}
+	h := &handler{cfg: cfg, exeDir: exeDir, sumatra: found.Path, sumatraTried: found.Tried}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/status", h.withCORS(h.status))
 	mux.HandleFunc("/print", h.withCORS(h.print))
@@ -169,30 +173,150 @@ func loadConfig(path string) (Config, error) {
 	return cfg, nil
 }
 
-func findSumatra(cfg Config, exeDir string) string {
-	cands := []string{cfg.Sumatra, filepath.Join(exeDir, "SumatraPDF.exe")}
-	if runtime.GOOS == "windows" {
-		cands = append(cands,
-			`C:\Program Files\SumatraPDF\SumatraPDF.exe`,
-			`C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe`,
-		)
+type sumatraSearch struct {
+	Path  string
+	Tried []string
+}
+
+func looksLikeSumatraExe(name string) bool {
+	n := strings.ToLower(name)
+	return n == "sumatrapdf.exe" || (strings.HasPrefix(n, "sumatrapdf-") && strings.HasSuffix(n, ".exe"))
+}
+
+// portableSumatraInDir lists SumatraPDF.exe and portable names like SumatraPDF-3.5.2-64.exe.
+// Exact SumatraPDF.exe comes first, then names containing -64, then the rest, each group sorted.
+func portableSumatraInDir(dir string) []string {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
 	}
-	for _, p := range cands {
-		if p == "" {
+	var exact, amd64, other []string
+	for _, e := range ents {
+		if e.IsDir() || !looksLikeSumatraExe(e.Name()) {
 			continue
 		}
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
+		p := filepath.Join(dir, e.Name())
+		n := strings.ToLower(e.Name())
+		switch {
+		case n == "sumatrapdf.exe":
+			exact = append(exact, p)
+		case strings.Contains(n, "-64"):
+			amd64 = append(amd64, p)
+		default:
+			other = append(other, p)
 		}
 	}
-	return ""
+	sort.Strings(amd64)
+	sort.Strings(other)
+	out := append([]string{}, exact...)
+	out = append(out, amd64...)
+	return append(out, other...)
+}
+
+func alreadyTried(tried []string, p string) bool {
+	for _, t := range tried {
+		if strings.EqualFold(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func findSumatra(cfg Config, exeDir string) sumatraSearch {
+	var tried []string
+	try := func(p string) bool {
+		p = strings.TrimSpace(p)
+		if p == "" || alreadyTried(tried, p) {
+			return false
+		}
+		tried = append(tried, p)
+		st, err := os.Stat(p)
+		return err == nil && !st.IsDir()
+	}
+	result := func(p string) sumatraSearch {
+		return sumatraSearch{Path: p, Tried: append([]string(nil), tried...)}
+	}
+
+	// 1. config.txt sumatra = path (file, or a folder containing a Sumatra exe / portable build)
+	if cfg.Sumatra != "" {
+		if try(cfg.Sumatra) {
+			return result(cfg.Sumatra)
+		}
+		if st, err := os.Stat(cfg.Sumatra); err == nil && st.IsDir() {
+			for _, p := range portableSumatraInDir(cfg.Sumatra) {
+				if try(p) {
+					return result(p)
+				}
+			}
+		}
+	}
+
+	// 2. SumatraPDF.exe next to the helper, then portable names like SumatraPDF-3.x-64.exe
+	if exeDir != "" {
+		p := filepath.Join(exeDir, "SumatraPDF.exe")
+		if try(p) {
+			return result(p)
+		}
+		for _, p := range portableSumatraInDir(exeDir) {
+			if try(p) {
+				return result(p)
+			}
+		}
+	}
+
+	// 3. Per-user default install
+	if la := os.Getenv("LOCALAPPDATA"); la != "" {
+		p := filepath.Join(la, "SumatraPDF", "SumatraPDF.exe")
+		if try(p) {
+			return result(p)
+		}
+	}
+
+	// 4. Machine-wide Program Files (env, then well-known Windows paths)
+	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+		if root := os.Getenv(env); root != "" {
+			p := filepath.Join(root, "SumatraPDF", "SumatraPDF.exe")
+			if try(p) {
+				return result(p)
+			}
+		}
+	}
+	if runtime.GOOS == "windows" {
+		for _, p := range []string{
+			`C:\Program Files\SumatraPDF\SumatraPDF.exe`,
+			`C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe`,
+		} {
+			if try(p) {
+				return result(p)
+			}
+		}
+	}
+
+	// 5. App Paths and 6. uninstall InstallLocation (Windows registry)
+	for _, p := range registrySumatraCandidates() {
+		if try(p) {
+			return result(p)
+		}
+	}
+
+	// 7. PATH
+	for _, name := range []string{"SumatraPDF.exe", "SumatraPDF"} {
+		if p, err := exec.LookPath(name); err == nil {
+			if try(p) {
+				return result(p)
+			}
+		}
+	}
+
+	return sumatraSearch{Tried: tried}
 }
 
 type handler struct {
-	cfg     Config
-	exeDir  string
-	sumatra string
-	mu      sync.Mutex
+	cfg          Config
+	exeDir       string
+	sumatra      string
+	sumatraTried []string
+	mu           sync.Mutex
 }
 
 func (h *handler) withCORS(next http.HandlerFunc) http.HandlerFunc {
@@ -246,15 +370,21 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("printer check: %v", err)
 	}
+	s := findSumatra(h.cfg, h.exeDir)
+	h.mu.Lock()
+	h.sumatra = s.Path
+	h.sumatraTried = s.Tried
+	h.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"ok":             true,
-		"version":        helperVersion,
-		"printer":        h.cfg.Printer,
-		"printer_found":  found,
-		"paper":          h.cfg.Paper,
-		"sumatra":        h.sumatra,
-		"sumatra_found":  h.cfg.PrintCommand != "" || h.sumatra != "",
+		"ok":            true,
+		"version":       helperVersion,
+		"printer":       h.cfg.Printer,
+		"printer_found": found,
+		"paper":         h.cfg.Paper,
+		"sumatra":       s.Path,
+		"sumatra_found": h.cfg.PrintCommand != "" || s.Path != "",
+		"sumatra_tried": s.Tried,
 	})
 }
 
@@ -276,6 +406,9 @@ func (h *handler) print(w http.ResponseWriter, r *http.Request) {
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	s := findSumatra(h.cfg, h.exeDir)
+	h.sumatra = s.Path
+	h.sumatraTried = s.Tried
 
 	src, err := os.CreateTemp("", "ice-fish-ticket-*.pdf")
 	if err != nil {

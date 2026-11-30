@@ -17,6 +17,7 @@ paper = letter
 # Port on this PC only (127.0.0.1). Do not change unless the app is also changed.
 port = 17777
 
-# Path to SumatraPDF. Leave blank to use the usual install locations
-# (Program Files, or a SumatraPDF.exe in this folder).
-# sumatra = C:\Program Files\SumatraPDF\SumatraPDF.exe
+# Path to SumatraPDF. Leave blank to auto-detect (per-user Local AppData,
+# Program Files, a SumatraPDF.exe or SumatraPDF-3.x-64.exe next to this
+# program, the registry, or PATH). Set this if detection misses it.
+# sumatra = C:\Users\YourName\AppData\Local\SumatraPDF\SumatraPDF.exe

@@ -77,8 +77,33 @@ This is a small program we built; it is not in the Microsoft Store. Choose **Mor
 **“Scripts are disabled.”**  
 Use `powershell -ExecutionPolicy Bypass -File install-startup.ps1` as in step 5.
 
-**SumatraPDF not found.**  
-Install it, or set `sumatra = C:\Program Files\SumatraPDF\SumatraPDF.exe` in `config.txt` (adjust the path if you installed it elsewhere). Restart the helper.
+**SumatraPDF not found** (Weigh-in shows “Print helper running — install SumatraPDF” or “SumatraPDF not found”).
+
+The official installer often puts Sumatra in your user folder, not Program Files:
+
+`C:\Users\YourName\AppData\Local\SumatraPDF\SumatraPDF.exe`
+
+Helper **v1.0.1 and later** looks there automatically (`%LOCALAPPDATA%\SumatraPDF\SumatraPDF.exe`), plus Program Files, a `SumatraPDF.exe` or portable `SumatraPDF-3.x-64.exe` next to the helper, the Windows registry, and PATH.
+
+1. In your browser, open [http://127.0.0.1:17777/status](http://127.0.0.1:17777/status). Look at `sumatra` (the path it found), `sumatra_found`, and `sumatra_tried` (every location it checked).
+2. If `sumatra_found` is false, set the path yourself in **the config the helper is actually using**. If you ran `install-startup.ps1`, that file is:
+
+   `%LOCALAPPDATA%\IceFishPrint\config.txt`
+
+   which is `C:\Users\YourName\AppData\Local\IceFishPrint\config.txt`. Add a line (use your real path):
+
+   `sumatra = C:\Users\YourName\AppData\Local\SumatraPDF\SumatraPDF.exe`
+
+   **v1.0.0 already honors this `sumatra =` line.** You do not have to upgrade just to set the path, but you do have to restart the helper after saving the file.
+3. Restart the helper without signing out:
+   - Open **Task Manager** → **Details** (or Processes) → end `ice-fish-print.exe`.
+   - In File Explorer, open `%LOCALAPPDATA%\IceFishPrint` and double-click `ice-fish-print.exe`.
+
+   Or in PowerShell:
+
+   `Stop-Process -Name ice-fish-print -ErrorAction SilentlyContinue; Start-Process "$env:LOCALAPPDATA\IceFishPrint\ice-fish-print.exe" -WorkingDirectory "$env:LOCALAPPDATA\IceFishPrint" -WindowStyle Minimized`
+
+   Then refresh the Weigh-in screen (or visit `/status` again). You can also re-run `install-startup.ps1` from a new unzip; it stops the old helper, keeps your existing `config.txt`, and starts the new exe.
 
 **The ticket is blown up to fill the letter page, or rotated.**  
 `paper` must be `letter` for the inkjet, and Sumatra must print with `noscale` (the helper sets this; do not print the PDF yourself with “fit to page”). Make sure you are not accidentally using the browser fallback (the status line on the Weigh-in screen should say the printer is ready).

@@ -53,6 +53,7 @@ printer = Brother MFC-J5010DW Printer
 paper = letter
 port = 17778
 print_command = /bin/true
+sumatra = C:\Users\twinr\AppData\Local\SumatraPDF\SumatraPDF.exe
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -63,8 +64,10 @@ print_command = /bin/true
 	if cfg.Printer != "Brother MFC-J5010DW Printer" || cfg.Paper != "letter" || cfg.Port != "17778" || cfg.PrintCommand != "/bin/true" {
 		t.Fatalf("unexpected config: %+v", cfg)
 	}
+	if cfg.Sumatra != `C:\Users\twinr\AppData\Local\SumatraPDF\SumatraPDF.exe` {
+		t.Fatalf("sumatra path not loaded: %+v", cfg.Sumatra)
+	}
 }
-
 
 func TestPlaceTicketOnLetter(t *testing.T) {
 	dir := t.TempDir()
@@ -93,7 +96,6 @@ func writeTestPDF(t *testing.T, path string, wmm, hmm float64) {
 		t.Fatal(err)
 	}
 }
-
 
 // Integration: spin the real server in-process by listening like main does.
 func TestHTTPStatusPrintAndCORS(t *testing.T) {
@@ -308,3 +310,233 @@ func TestLabelPaperDoesNotResize(t *testing.T) {
 
 // Keep the compiler happy if exec is unused in some build tags.
 var _ = exec.Command
+
+func touchFile(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("fake-sumatra"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Keep search confined to temp dirs so a real Sumatra on the machine cannot leak in.
+func isolateSumatraEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("LOCALAPPDATA", filepath.Join(t.TempDir(), "la"))
+	t.Setenv("ProgramFiles", filepath.Join(t.TempDir(), "pf"))
+	t.Setenv("ProgramFiles(x86)", filepath.Join(t.TempDir(), "pfx86"))
+	t.Setenv("PATH", filepath.Join(t.TempDir(), "empty-bin"))
+}
+
+func TestLooksLikeSumatraExe(t *testing.T) {
+	yes := []string{"SumatraPDF.exe", "sumatrapdf.exe", "SumatraPDF-3.5.2-64.exe", "SumatraPDF-3.4.6-32.exe", "SumatraPDF-prerel-64.exe"}
+	no := []string{"notepad.exe", "SumatraPDF.txt", "ice-fish-print.exe", "MySumatraPDF.exe", "SumatraPDF.exe.bak"}
+	for _, n := range yes {
+		if !looksLikeSumatraExe(n) {
+			t.Errorf("should accept %q", n)
+		}
+	}
+	for _, n := range no {
+		if looksLikeSumatraExe(n) {
+			t.Errorf("should reject %q", n)
+		}
+	}
+}
+
+func TestFindSumatraConfigPath(t *testing.T) {
+	isolateSumatraEnv(t)
+	exe := filepath.Join(t.TempDir(), "SumatraPDF.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{Sumatra: exe}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+	if len(s.Tried) < 1 || s.Tried[0] != exe {
+		t.Fatalf("config path should be tried first, got %v", s.Tried)
+	}
+}
+
+func TestFindSumatraConfigPortableName(t *testing.T) {
+	isolateSumatraEnv(t)
+	exe := filepath.Join(t.TempDir(), "SumatraPDF-3.5.2-64.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{Sumatra: exe}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("got %q want %q", s.Path, exe)
+	}
+}
+
+func TestFindSumatraConfigDirectory(t *testing.T) {
+	isolateSumatraEnv(t)
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "SumatraPDF-3.5.2-64.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{Sumatra: dir}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+}
+
+func TestFindSumatraNextToHelper(t *testing.T) {
+	isolateSumatraEnv(t)
+	exeDir := t.TempDir()
+	exe := filepath.Join(exeDir, "SumatraPDF.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{}, exeDir)
+	if s.Path != exe {
+		t.Fatalf("got %q want %q", s.Path, exe)
+	}
+}
+
+func TestFindSumatraPortableNextToHelper(t *testing.T) {
+	isolateSumatraEnv(t)
+	exeDir := t.TempDir()
+	exe := filepath.Join(exeDir, "SumatraPDF-3.5.2-64.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{}, exeDir)
+	if s.Path != exe {
+		t.Fatalf("got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+}
+
+func TestFindSumatraLocalAppData(t *testing.T) {
+	isolateSumatraEnv(t)
+	la := t.TempDir()
+	t.Setenv("LOCALAPPDATA", la)
+	exe := filepath.Join(la, "SumatraPDF", "SumatraPDF.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("per-user install not found: got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+}
+
+func TestFindSumatraProgramFiles(t *testing.T) {
+	isolateSumatraEnv(t)
+	pf := t.TempDir()
+	t.Setenv("ProgramFiles", pf)
+	exe := filepath.Join(pf, "SumatraPDF", "SumatraPDF.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+}
+
+func TestFindSumatraProgramFilesX86(t *testing.T) {
+	isolateSumatraEnv(t)
+	pf := t.TempDir()
+	t.Setenv("ProgramFiles(x86)", pf)
+	exe := filepath.Join(pf, "SumatraPDF", "SumatraPDF.exe")
+	touchFile(t, exe)
+	s := findSumatra(Config{}, t.TempDir())
+	if s.Path != exe {
+		t.Fatalf("got %q want %q tried %v", s.Path, exe, s.Tried)
+	}
+}
+
+func TestFindSumatraPathEnv(t *testing.T) {
+	isolateSumatraEnv(t)
+	bin := t.TempDir()
+	touchFile(t, filepath.Join(bin, "SumatraPDF.exe"))
+	t.Setenv("PATH", bin)
+	s := findSumatra(Config{}, t.TempDir())
+	if s.Path == "" || filepath.Base(s.Path) != "SumatraPDF.exe" {
+		t.Fatalf("PATH search failed: got %q tried %v", s.Path, s.Tried)
+	}
+}
+
+func TestFindSumatraConfigWinsOverLocalAppData(t *testing.T) {
+	isolateSumatraEnv(t)
+	la := t.TempDir()
+	t.Setenv("LOCALAPPDATA", la)
+	touchFile(t, filepath.Join(la, "SumatraPDF", "SumatraPDF.exe"))
+	cfgPath := filepath.Join(t.TempDir(), "SumatraPDF-3.4-64.exe")
+	touchFile(t, cfgPath)
+	s := findSumatra(Config{Sumatra: cfgPath}, t.TempDir())
+	if s.Path != cfgPath {
+		t.Fatalf("config should win, got %q", s.Path)
+	}
+}
+
+func TestFindSumatraMissingListsTried(t *testing.T) {
+	isolateSumatraEnv(t)
+	la := filepath.Join(t.TempDir(), "Local")
+	t.Setenv("LOCALAPPDATA", la)
+	cfg := `C:\nope\SumatraPDF.exe`
+	exeDir := t.TempDir()
+	s := findSumatra(Config{Sumatra: cfg}, exeDir)
+	if s.Path != "" {
+		t.Fatalf("expected empty path, got %q", s.Path)
+	}
+	if len(s.Tried) < 3 {
+		t.Fatalf("expected several tried paths, got %v", s.Tried)
+	}
+	if s.Tried[0] != cfg {
+		t.Fatalf("first tried should be config, got %v", s.Tried)
+	}
+	wantNext := filepath.Join(exeDir, "SumatraPDF.exe")
+	if s.Tried[1] != wantNext {
+		t.Fatalf("second tried should be next to helper, got %v", s.Tried)
+	}
+	foundLA := false
+	wantLA := filepath.Join(la, "SumatraPDF", "SumatraPDF.exe")
+	for _, p := range s.Tried {
+		if p == wantLA {
+			foundLA = true
+		}
+	}
+	if !foundLA {
+		t.Fatalf("tried paths should include per-user default %q, got %v", wantLA, s.Tried)
+	}
+}
+
+func TestHTTPStatusReportsSumatraSearch(t *testing.T) {
+	isolateSumatraEnv(t)
+	la := t.TempDir()
+	t.Setenv("LOCALAPPDATA", la)
+	exe := filepath.Join(la, "SumatraPDF", "SumatraPDF.exe")
+	touchFile(t, exe)
+	dir := t.TempDir()
+	h := &handler{cfg: Config{Printer: "Brother MFC-J5010DW Printer", Paper: "letter", LogFile: filepath.Join(dir, "t.log")}, exeDir: dir}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", h.withCORS(h.status))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, mux)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/status", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:8765")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body map[string]any
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if body["version"] != "1.0.1" {
+		t.Fatalf("version %v", body["version"])
+	}
+	if body["sumatra_found"] != true || body["sumatra"] != exe {
+		t.Fatalf("expected per-user Sumatra, got %+v", body)
+	}
+	tried, ok := body["sumatra_tried"].([]any)
+	if !ok || len(tried) == 0 {
+		t.Fatalf("sumatra_tried missing: %+v", body)
+	}
+	saw := false
+	for _, p := range tried {
+		if p == exe {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Fatalf("sumatra_tried should include the found path, got %v", tried)
+	}
+}

@@ -5,6 +5,7 @@ go 1.27.3
 require (
 	github.com/go-pdf/fpdf v0.9.0
 	github.com/pdfcpu/pdfcpu v0.11.1
+	golang.org/x/sys v0.37.0
 )
 
 require (
