@@ -6,9 +6,29 @@
 #
 # Alpha testing (letter / A4 inkjet):
 printer = Brother MFC-J5010DW Printer
-# Production (62 mm DK-22205 roll on a QL-800), use these instead:
+# Production (62 mm DK-22205 roll on a QL-800), Sumatra path (default/fallback):
 # printer = Brother QL-800
 # paper = label
+#
+# Near-instant QL printing (v1.1.0+): set mode = direct. The site then sends a
+# 300 dpi PNG and the helper writes Brother raster commands. Roll size is
+# hard-coded to 62 mm continuous / 62x85 mm ticket — do not add a size setting.
+#
+# QL-800 over USB (RAW bytes through the Windows "Brother QL-800" queue):
+# printer = Brother QL-800
+# paper = label
+# mode = direct
+# direct_target = usb
+# direct_model = QL-800
+#
+# QL-1060N over the network (raw TCP port 9100). Find the IP in the printer's
+# network menu, Brother Status Monitor, or your router's DHCP list:
+# printer = Brother QL-1060N
+# paper = label
+# mode = direct
+# direct_target = tcp://192.168.1.40:9100
+# direct_model = QL-1060N
+# (You can also use direct_target = usb with the Windows "Brother QL-1060N" queue.)
 
 # letter = print the 62x85 mm ticket at actual size, top-left, on US Letter paper
 #          (Sumatra: noscale, monochrome, paper=Letter; do not add "center").
@@ -25,3 +45,10 @@ port = 17777
 # Program Files, a SumatraPDF.exe or SumatraPDF-3.x-64.exe next to this
 # program, the registry, or PATH). Set this if detection misses it.
 # sumatra = C:\Users\YourName\AppData\Local\SumatraPDF\SumatraPDF.exe
+
+# Print engine. windows (default) uses SumatraPDF through the Windows printer
+# queue — keep this for the MFC-J5010DW and as a fallback. direct sends Brother
+# QL raster commands for a QL-800 (USB/queue) or QL-1060N (TCP 9100 or queue).
+# mode = windows
+# direct_target = usb
+# direct_model = QL-800

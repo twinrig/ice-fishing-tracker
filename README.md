@@ -233,7 +233,7 @@ Edits work offline like weigh-ins and sync later; leaderboards update on their o
 - Every edit, void and restore is logged with who (email) and when, showing old → new values (the ticket's
   "Change history"). The weigh-in CSV export includes ticket number, code, note and last-changed time.
 
-## Weigh tickets and auto-print (print helper, MFC-J5010DW or QL-800)
+## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)
 
 On the Weigh-in screen, **Species** is a two-column grid of large buttons (not a drop-down). Exactly one species
 must be picked before submit; the pick clears after each fish so the next one is chosen fresh. The same buttons
@@ -251,8 +251,7 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
   at the **top-left** of the page at **actual size**, in black and white, with no scaling or rotation. Check the exact printer name in
   Windows **Printers & scanners** (it is often `Brother MFC-J5010DW Printer`) and put that name in the helper's
   `config.txt`.
-- **Tournament day** uses the **Brother QL-800** with **62 mm DK-22205** tape. In `config.txt` set
-  `printer = Brother QL-800` (use the exact Windows name) and `paper = label`.
+- **Tournament day** uses a **Brother QL-800** (USB) or **QL-1060N** (network) with **62 mm DK-22205** tape. For near-instant printing, helper **v1.1.0** supports `mode = direct`: the site sends a 300 dpi PNG and the helper writes Brother raster commands (RAW to the Windows queue for USB, or raw TCP port 9100 for the QL-1060N). The Sumatra path (`printer = Brother QL-800` and `paper = label`) remains the default and the fallback. Setup examples and how to find the QL-1060N’s IP are in [print-helper/README.md](print-helper/README.md).
 - If the helper is not running, the site **falls back** to the browser print dialog. You can leave
   `--kiosk-printing` on the Chrome shortcut for that fallback.
 - The Weigh-in screen shows **Printer: … ready** or **Using browser print**, with a **Test print** button and a

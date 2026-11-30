@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	helperVersion  = "1.0.3"
+	helperVersion  = "1.1.0"
 	defaultPort    = "17777"
 	defaultPrinter = "Brother MFC-J5010DW Printer"
 	maxPDFBytes    = 2 << 20 // 2 MB
@@ -37,7 +37,10 @@ const (
 type Config struct {
 	Port         string
 	Printer      string
-	Paper        string // "letter" (inkjet) or "label" (QL-800 62mm roll)
+	Paper        string // "letter" (inkjet), "label" (QL via Sumatra), or "letter-page"
+	Mode         string // "windows" (SumatraPDF, default) or "direct" (QL raster)
+	DirectTarget string // "usb" (Windows RAW queue) or "tcp://192.168.x.x:9100"
+	DirectModel  string // "QL-800" or "QL-1060N"; empty = infer from printer name
 	Sumatra      string
 	PrintCommand string // testing: command that receives the PDF path as its last argument
 	LogFile      string
@@ -48,6 +51,7 @@ func defaultConfig() Config {
 		Port:    defaultPort,
 		Printer: defaultPrinter,
 		Paper:   "letter",
+		Mode:    "windows",
 	}
 }
 
@@ -71,8 +75,8 @@ func main() {
 	}
 
 	found := findSumatra(cfg, exeDir)
-	log.Printf("ice-fish-print %s starting on 127.0.0.1:%s printer=%q paper=%s sumatra=%q",
-		helperVersion, cfg.Port, cfg.Printer, cfg.Paper, found.Path)
+	log.Printf("ice-fish-print %s starting on 127.0.0.1:%s printer=%q paper=%s mode=%s direct_target=%q sumatra=%q",
+		helperVersion, cfg.Port, cfg.Printer, cfg.Paper, cfg.Mode, cfg.DirectTarget, found.Path)
 	if found.Path == "" {
 		log.Printf("SumatraPDF not found; tried: %s", strings.Join(found.Tried, " | "))
 	}
@@ -166,6 +170,18 @@ func loadConfig(path string) (Config, error) {
 			cfg.Sumatra = v
 		case "print_command", "print-command":
 			cfg.PrintCommand = v
+		case "mode":
+			v = strings.ToLower(v)
+			if v == "direct" || v == "windows" || v == "sumatra" {
+				if v == "sumatra" {
+					v = "windows"
+				}
+				cfg.Mode = v
+			}
+		case "direct_target", "direct-target", "directtarget":
+			cfg.DirectTarget = v
+		case "direct_model", "direct-model", "directmodel", "ql_model", "ql-model":
+			cfg.DirectModel = v
 		case "log", "log_file", "logfile":
 			cfg.LogFile = v
 		}
@@ -315,6 +331,7 @@ type printJob struct {
 	path       string
 	nBytes     int
 	alsoRemove string
+	direct     []byte // raw Brother QL raster job; if set, path is unused
 }
 
 type handler struct {
@@ -336,17 +353,47 @@ func (h *handler) ensurePrintWorker() {
 
 func (h *handler) printWorker() {
 	for job := range h.jobs {
-		err := h.runPrint(job.path)
-		if err != nil {
-			log.Printf("print failed (%d bytes): %v", job.nBytes, err)
+		var err error
+		if len(job.direct) > 0 {
+			err = h.sendDirect(job.direct)
+			if err != nil {
+				log.Printf("direct print failed (%d bytes): %v", job.nBytes, err)
+			} else {
+				log.Printf("direct-printed %d bytes to %s", job.nBytes, h.directDest())
+			}
 		} else {
-			log.Printf("printed %d bytes to %q paper=%s", job.nBytes, h.cfg.Printer, h.cfg.Paper)
+			err = h.runPrint(job.path)
+			if err != nil {
+				log.Printf("print failed (%d bytes): %v", job.nBytes, err)
+			} else {
+				log.Printf("printed %d bytes to %q paper=%s", job.nBytes, h.cfg.Printer, h.cfg.Paper)
+			}
 		}
-		os.Remove(job.path)
+		if job.path != "" {
+			os.Remove(job.path)
+		}
 		if job.alsoRemove != "" && job.alsoRemove != job.path {
 			os.Remove(job.alsoRemove)
 		}
 	}
+}
+
+func (h *handler) directDest() string {
+	kind, addr, err := parseDirectTarget(h.cfg.DirectTarget)
+	if err != nil {
+		return h.cfg.DirectTarget
+	}
+	if kind == "tcp" {
+		return "tcp://" + addr
+	}
+	return "usb/queue:" + h.cfg.Printer
+}
+
+func (h *handler) printMode() string {
+	if strings.EqualFold(h.cfg.Mode, "direct") {
+		return "direct"
+	}
+	return "windows"
 }
 
 func (h *handler) withCORS(next http.HandlerFunc) http.HandlerFunc {
@@ -405,6 +452,19 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 	h.sumatra = s.Path
 	h.sumatraTried = s.Tried
 	h.mu.Unlock()
+	mode := h.printMode()
+	target := "usb"
+	if kind, addr, err := parseDirectTarget(h.cfg.DirectTarget); err == nil {
+		if kind == "tcp" {
+			target = "tcp://" + addr
+		}
+	} else if strings.TrimSpace(h.cfg.DirectTarget) != "" {
+		target = h.cfg.DirectTarget
+	}
+	modelName := ""
+	if m, err := h.resolveDirectModel(); err == nil {
+		modelName = m.Name
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"ok":            true,
@@ -412,10 +472,38 @@ func (h *handler) status(w http.ResponseWriter, r *http.Request) {
 		"printer":       h.cfg.Printer,
 		"printer_found": found,
 		"paper":         h.cfg.Paper,
+		"mode":          mode,
+		"direct_target": target,
+		"direct_model":  modelName,
 		"sumatra":       s.Path,
 		"sumatra_found": h.cfg.PrintCommand != "" || s.Path != "",
 		"sumatra_tried": s.Tried,
 	})
+}
+
+func (h *handler) handleDirectPrint(w http.ResponseWriter, body []byte) {
+	if !pngMagic(body) {
+		httpJSON(w, http.StatusBadRequest, "direct mode expects a PNG of the 62x85 mm ticket at 300 dpi. To use SumatraPDF instead, POST a PDF with ?engine=windows")
+		return
+	}
+	model, err := h.resolveDirectModel()
+	if err != nil {
+		httpJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	raster, err := rasterFromPNG(model, body)
+	if err != nil {
+		httpJSON(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	h.ensurePrintWorker()
+	job := printJob{direct: raster, nBytes: len(raster)}
+	select {
+	case h.jobs <- job:
+		httpJSON(w, http.StatusAccepted, "")
+	case <-time.After(3 * time.Second):
+		httpJSON(w, http.StatusServiceUnavailable, "print queue is busy")
+	}
 }
 
 func (h *handler) print(w http.ResponseWriter, r *http.Request) {
@@ -427,6 +515,11 @@ func (h *handler) print(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		httpJSON(w, http.StatusRequestEntityTooLarge, "file too large (max 2 MB)")
+		return
+	}
+	forceWindows := r.URL.Query().Get("engine") == "windows"
+	if !forceWindows && h.printMode() == "direct" {
+		h.handleDirectPrint(w, body)
 		return
 	}
 	if !bytes.HasPrefix(body, []byte("%PDF")) {
@@ -595,6 +688,12 @@ func runWithTimeout(cmd *exec.Cmd, d time.Duration) error {
 }
 
 func (h *handler) printerExists() (bool, error) {
+	if h.printMode() == "direct" {
+		kind, addr, err := parseDirectTarget(h.cfg.DirectTarget)
+		if err == nil && kind == "tcp" {
+			return probeDirectTCP(addr), nil
+		}
+	}
 	if h.cfg.PrintCommand != "" {
 		if v := os.Getenv("ICE_FISH_MOCK_PRINTER_MISSING"); v == "1" || strings.EqualFold(v, "true") {
 			return false, nil

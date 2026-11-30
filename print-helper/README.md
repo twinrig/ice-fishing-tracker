@@ -8,8 +8,8 @@ It never accepts connections from the internet. It only listens on this computer
 
 - The weigh-in Windows PC
 - For **alpha testing:** a **Brother MFC-J5010DW** inkjet, loaded with letter (or A4) paper
-- For **tournament day (production):** a **Brother QL-800** with **62 mm DK-22205** continuous tape
-- [SumatraPDF](https://www.sumatrapdfreader.org/download-free-pdf-viewer) (free). The regular installer is fine.
+- For **tournament day (production):** a **Brother QL-800** (USB) with **62 mm DK-22205** continuous tape, or a **Brother QL-1060N** on the network with the same 62 mm tape
+- [SumatraPDF](https://www.sumatrapdfreader.org/download-free-pdf-viewer) (free). Required for the default Windows/inkjet path, and used as a fallback if direct QL printing fails. Not required when `mode = direct` is working.
 - The helper zip from the GitHub Release (see the tracker README, or the Releases page of the `ice-fishing-tracker` repo)
 
 You can keep your existing Chrome shortcut, including `--kiosk-printing`. That flag is now only a **fallback** if this helper is not running.
@@ -55,13 +55,66 @@ To start the helper by hand instead of the installer, double-click `start.bat` a
 3. Restart the helper: run `install-startup.ps1` again, or close the helper and use `start.bat`.
 4. Test print. You should get a 62×85 mm label, not a letter page.
 
+For near-instant printing on a QL, use **direct mode** below (recommended). The Sumatra `paper = label` path above stays available as the default and as a fallback.
+
+## Direct mode for Brother QL printers (near-instant)
+
+From helper **v1.1.0**, you can send Brother QL raster commands straight to the printer instead of going through SumatraPDF. Tickets then print in about a second. Roll and label size are **hard-coded** to **62 mm continuous (DK-22205)** and a **62×85 mm** ticket; there is no size setting yet. Leave `mode = windows` (the default) for the MFC-J5010DW and any other inkjet.
+
+The website draws the same ticket on a canvas at **300 dpi** and POSTs a PNG. The helper converts that to 1-bit, builds the raster job, and either:
+
+- writes **RAW** bytes to the named Windows printer queue (OpenPrinter / StartDocPrinter, datatype RAW) — this is the practical path for a **QL-800 on USB**, because Brother’s Windows driver already owns the device, or
+- opens a **raw TCP** connection to port **9100** (or writes RAW to a Windows queue) for a **QL-1060N** on the network.
+
+`/status` reports `mode` and `direct_target`. The Weigh-in screen should say **Printer: QL-800 (direct) ready** (or QL-1060N). If a direct POST fails and SumatraPDF is installed, the site retries once with `?engine=windows` (the Sumatra path).
+
+### QL-800 over USB
+
+Keep the official Brother driver installed. Edit `%LOCALAPPDATA%\IceFishPrint\config.txt`:
+
+```
+printer = Brother QL-800
+paper = label
+mode = direct
+direct_target = usb
+direct_model = QL-800
+```
+
+Use the exact name from Printers & scanners. Restart the helper, then Test print. If `direct_model` is omitted, the helper infers **QL-800** from a printer name that contains QL-800, QL-810, or QL-820.
+
+### QL-1060N over the network (TCP port 9100)
+
+The QL-1060N is a wide-format (4 inch / 1296-pin) printer. The helper places 62 mm tape on the correct pins (left margin 544 dots, 696 printable, 56-dot right margin). Find the printer’s IP, then:
+
+```
+printer = Brother QL-1060N
+paper = label
+mode = direct
+direct_target = tcp://192.168.1.40:9100
+direct_model = QL-1060N
+```
+
+Replace `192.168.1.40` with the real address. Port **9100** is the default if you omit it (`tcp://192.168.1.40`). You can also set `direct_target = usb` and use the Windows **Brother QL-1060N** queue if that printer is already installed on the PC.
+
+**How to find the QL-1060N IP**
+
+1. On the printer: open the network / TCP/IP menu (or print a network configuration / self-test page) and read the IPv4 address.
+2. On Windows: open **Brother Status Monitor** (or the printer’s properties → Ports) if the QL-1060N is already installed.
+3. On your router: look up the DHCP client list for a Brother / QL-1060N device.
+4. From the weigh-in PC, you can ping the address once you have it. Visit `http://127.0.0.1:17777/status` after restarting the helper — `printer_found` is true when port 9100 accepts a TCP connection, and `direct_target` should show `tcp://…:9100`.
+
+### Credits and raster implementation
+
+Command sequences and model pin layouts follow Brother’s Software Developer’s Manual for the QL series (invalidate, initialize, raster mode, print information, auto-cut, cut-at-end, 300 dpi, black-only). The QL-800 and QL-1060N 62 mm pin offsets were cross-checked against the [brother_ql](https://github.com/pklaus/brother_ql) project (Python, GPL-3) by Philipp Klaus and contributors. This helper’s raster builder is an **independent Go implementation**; it does not include brother_ql source. Thanks to that project for documenting model differences (including the QL-1060N’s extra right-side offset on 62 mm tape).
+
 ## How it works (short version)
 
 - The helper waits on `http://127.0.0.1:17777`.
-- The weigh-in page checks that address. If the helper is up, it builds a 62×85 mm PDF of the ticket and sends it here.
+- The weigh-in page checks that address. If the helper is up in the default **windows** mode, it builds a 62×85 mm PDF of the ticket and sends it here. In **direct** mode it sends a 300 dpi PNG of the same ticket instead, and the helper builds a Brother QL raster job.
 - **Letter paper (`paper = letter`, default for the MFC-J5010DW):** the helper sends the **62×85 mm ticket page** to SumatraPDF with `-print-settings "noscale,monochrome,disable-auto-rotation,paper=Letter"`. That prints at **100% size** at the **top-left** of a Letter sheet (the `center` option is omitted on purpose). The PDF stays ticket-sized so Sumatra's "print as image" bitmap covers only the ticket, not a blank Letter page.
-- **Label stock (`paper = label`, QL-800):** the 62×85 mm PDF is sent as-is, with `noscale,monochrome`.
-- From **v1.0.2**, `/print` places the ticket on the page if needed, **queues** the Sumatra job, and returns immediately (`202`), so a slow printer cannot stall the website.
+- **Label stock (`paper = label`, QL-800 via Sumatra):** the 62×85 mm PDF is sent as-is, with `noscale,monochrome`.
+- **Direct QL mode (`mode = direct`, v1.1.0):** PNG → 1-bit at 300 dpi → Brother raster, then RAW to the Windows queue (`direct_target = usb`) or raw TCP port 9100. Two-color is off on the QL-800. The label is cut at the end. `paper` is ignored in this mode (62 mm continuous / 62×85 mm is hard-coded).
+- From **v1.0.2**, `/print` places the ticket on the page if needed, **queues** the job, and returns immediately (`202`), so a slow printer cannot stall the website.
 - If the helper is not running, the site falls back to the browser’s print (and `--kiosk-printing` if you still have that on the Chrome shortcut). Once a ticket has been sent to the helper, the site will not also call the browser print dialog; it shows **Print with browser** only if you need it.
 
 ## Troubleshooting
@@ -70,7 +123,7 @@ To start the helper by hand instead of the installer, double-click `start.bat` a
 The helper is not running. Run `start.bat` or `install-startup.ps1`. Visit [http://127.0.0.1:17777/status](http://127.0.0.1:17777/status). Check `print-helper.log` in the same folder as the `.exe`.
 
 **`printer_found` is false.**  
-The `printer =` line must match Printers & scanners exactly. Copy and paste the name. Then restart the helper.
+In windows mode, the `printer =` line must match Printers & scanners exactly. Copy and paste the name. Then restart the helper. In direct TCP mode, `printer_found` means port 9100 accepted a connection — check the IP, that the printer is on, and that nothing on the network is blocking 9100.
 
 **Windows SmartScreen or “unknown app.”**  
 This is a small program we built; it is not in the Microsoft Store. Choose **More info → Run anyway**. It only listens on this PC.

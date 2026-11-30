@@ -1219,6 +1219,17 @@ function updatePrinterStatus() {
   const st = S.helper && S.helper.status;
   if (!S.helper) { el.textContent = 'Checking printer…'; el.className = 'text-slate-600'; return; }
   if (!st || !st.ok) { el.textContent = 'Using browser print'; el.className = 'text-slate-600'; return; }
+  if (st.mode === 'direct') {
+    if (!st.printer_found) {
+      el.textContent = 'Printer not found: ' + (st.direct_target || st.printer || '');
+      el.className = 'text-amber-700';
+      return;
+    }
+    const name = shortPrinterName(st.direct_model || st.printer) || 'QL';
+    el.textContent = 'Printer: ' + name + ' (direct) ready';
+    el.className = 'text-green-700';
+    return;
+  }
   if (!st.sumatra_found) { el.textContent = 'SumatraPDF not found — open 127.0.0.1:17777/status'; el.className = 'text-amber-700'; return; }
   if (!st.printer_found) { el.textContent = 'Printer not found: ' + (st.printer || ''); el.className = 'text-amber-700'; return; }
   el.textContent = 'Printer: ' + shortPrinterName(st.printer) + ' ready';
@@ -1265,6 +1276,101 @@ async function ticketLogoDataUrl() {
   return ticketLogoDataUrl.cache;
 }
 // 62 x 85 mm PDF of the same weigh ticket (for the local print helper).
+
+// Direct QL mode: a 300 dpi PNG of the same 62x85 mm ticket (732x1004 px, including
+// the 18-dot unprintable sides). The helper crops to 696 printable dots and builds
+// the Brother raster itself. This avoids bundling a PDF rasterizer.
+function ticketMmToPx(mm) { return mm * 300 / 25.4; }
+async function weighTicketPng(p, c, opts = {}) {
+  const W = Math.round(ticketMmToPx(62));
+  const H = Math.round(ticketMmToPx(85));
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const px = ticketMmToPx;
+  const cx = px(31), width = px(58), left = px(2);
+  let y = px(2);
+  function setFont(style, sizePt) {
+    const pxSize = sizePt * (300 / 72);
+    const family = style.indexOf('courier') >= 0 ? '"Courier New", Courier, monospace' : 'Helvetica, Arial, sans-serif';
+    const weight = style.indexOf('bold') >= 0 ? 'bold' : 'normal';
+    ctx.font = weight + ' ' + pxSize + 'px ' + family;
+    return pxSize;
+  }
+  function wrapText(str, maxW) {
+    const words = String(str || '').split(/\s+/);
+    const lines = [];
+    let line = '';
+    for (const w of words) {
+      const trial = line ? (line + ' ' + w) : w;
+      if (!line || ctx.measureText(trial).width <= maxW) line = trial;
+      else { lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    return lines.length ? lines : [''];
+  }
+  const sp = S.species.find(s => s.id === c.species_id)?.name || (opts.test ? 'TEST' : '');
+  const when = c.weighed_at ? new Date(c.weighed_at) : new Date();
+  const dt = when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' +
+    when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const by = [c.station && 'Station ' + c.station, opts.weigher && 'Weighed by ' + opts.weigher].filter(Boolean).join(' • ');
+  const logo = await ticketLogoDataUrl();
+  if (logo) {
+    const img = await new Promise((resolve) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => resolve(null);
+      i.src = logo;
+    });
+    if (img) ctx.drawImage(img, px((62 - 34) / 2), y, px(34), px(17));
+    y += px(18);
+  }
+  setFont('bold', 9);
+  ctx.fillText(String(S.t?.name || 'Ice Fish Fest'), cx, y + px(3), width);
+  y += px(6);
+  setFont('bold', 8);
+  ctx.fillText(opts.test ? 'TEST PRINT' : ('WEIGH TICKET' + (opts.reprint ? ' – REPRINT' : '')), cx, y + px(3));
+  y += px(6);
+  setFont('bold', 10);
+  const no = c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket';
+  ctx.fillText(no + '  ' + ticketCode(c), cx, y + px(3));
+  y += px(8);
+  setFont('bold', 15);
+  const nameLines = wrapText(String(p.display_name || ''), width);
+  nameLines.forEach((line, i) => ctx.fillText(line, cx, y + px(4) + i * px(6)));
+  y += px(5) + nameLines.length * px(6);
+  setFont('courier', 9);
+  const badge = 'Badge ' + (p.participant_code || 'pending') + (p.age_group ? ' • ' + p.age_group : '');
+  ctx.fillText(badge, cx, y, width);
+  y += px(7);
+  setFont('bold', 13);
+  ctx.fillText(String(sp).toUpperCase(), cx, y, width);
+  y += px(9);
+  setFont('bold', 26);
+  ctx.fillText(formatLbs(c.weight_lbs), cx, y);
+  y += px(8);
+  setFont('normal', 9);
+  ctx.fillText(dt, cx, y);
+  y += px(5);
+  if (by) { setFont('normal', 8); ctx.fillText(by, cx, y, width); y += px(5); }
+  if (c.status === 'voided') {
+    setFont('bold', 11);
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(left, y, width, px(8));
+    ctx.fillText('VOIDED – does not count', cx, y + px(5.5));
+  }
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((b) => b ? resolve(b) : reject(new Error('could not render ticket PNG')), 'image/png');
+  });
+}
+
 async function weighTicketPdf(p, c, opts = {}) {
   const jsPDF = window.jspdf && window.jspdf.jsPDF;
   if (!jsPDF) throw new Error('jsPDF is not loaded');
@@ -1320,7 +1426,9 @@ async function weighTicketPdf(p, c, opts = {}) {
   return doc.output('blob');
 }
 function helperIsReady(st) {
-  return !!(st && st.ok && st.sumatra_found && st.printer_found);
+  if (!st || !st.ok || !st.printer_found) return false;
+  if (st.mode === 'direct') return true;
+  return !!st.sumatra_found;
 }
 function clearHelperPrintError() {
   S.pendingBrowserPrint = null;
@@ -1341,8 +1449,9 @@ async function printPendingWithBrowser() {
   const via = await printWeighTicket(pending.p, pending.c, { ...pending.opts, forceBrowser: true });
   if (via === 'browser') msg('weighMsg', 'Sent to the browser print dialog.');
 }
-async function sendToHelper(pdfBlob) {
-  const r = await fetch(helperUrl() + '/print', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: pdfBlob });
+async function sendToHelper(blob, contentType, query) {
+  const url = helperUrl() + '/print' + (query ? '?' + query : '');
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': contentType || 'application/pdf' }, body: blob });
   let detail = '';
   try { detail = await r.text(); } catch (e) {}
   if (!r.ok) {
@@ -1370,8 +1479,19 @@ async function printWeighTicket(p, c, opts = {}) {
     const st = await helperStatus(true);
     if (helperIsReady(st)) {
       try {
-        const pdf = await weighTicketPdf(p, c, opts);
-        await sendToHelper(pdf);
+        if (st.mode === 'direct') {
+          const png = await weighTicketPng(p, c, opts);
+          try {
+            await sendToHelper(png, 'image/png');
+          } catch (e) {
+            if (!st.sumatra_found) throw e;
+            const pdf = await weighTicketPdf(p, c, opts);
+            await sendToHelper(pdf, 'application/pdf', 'engine=windows');
+          }
+        } else {
+          const pdf = await weighTicketPdf(p, c, opts);
+          await sendToHelper(pdf);
+        }
         S.printCount = (S.printCount || 0) + 1;
         clearHelperPrintError();
         setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
