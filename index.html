@@ -393,6 +393,10 @@
             <button type="button" onclick="testPrintTicket()" class="border px-3 py-1.5 rounded-lg">Test print</button>
           </span>
         </div>
+        <div id="printHelperError" class="hidden mt-2 text-sm text-red-700 flex flex-wrap items-center gap-2">
+          <span id="printHelperErrorText"></span>
+          <button type="button" onclick="printPendingWithBrowser()" class="border border-red-700 px-3 py-1 rounded-lg bg-white">Print with browser</button>
+        </div>
         <div id="weighMsg" class="mt-2 text-sm"></div>
       </div>
       <div class="bg-white rounded-xl shadow p-4 md:p-6">
@@ -645,7 +649,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261130b"></script>
-<script src="app.js?v=20261130b"></script>
+<script src="config.js?v=20261130c"></script>
+<script src="app.js?v=20261130c"></script>
 </body>
 </html>

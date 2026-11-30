@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	helperVersion  = "1.0.1"
+	helperVersion  = "1.0.2"
 	defaultPort    = "17777"
 	defaultPrinter = "Brother MFC-J5010DW Printer"
 	maxPDFBytes    = 2 << 20 // 2 MB
@@ -311,12 +311,42 @@ func findSumatra(cfg Config, exeDir string) sumatraSearch {
 	return sumatraSearch{Tried: tried}
 }
 
+type printJob struct {
+	path       string
+	nBytes     int
+	alsoRemove string
+}
+
 type handler struct {
 	cfg          Config
 	exeDir       string
 	sumatra      string
 	sumatraTried []string
 	mu           sync.Mutex
+	jobs         chan printJob
+	workerOnce   sync.Once
+}
+
+func (h *handler) ensurePrintWorker() {
+	h.workerOnce.Do(func() {
+		h.jobs = make(chan printJob, 32)
+		go h.printWorker()
+	})
+}
+
+func (h *handler) printWorker() {
+	for job := range h.jobs {
+		err := h.runPrint(job.path)
+		if err != nil {
+			log.Printf("print failed (%d bytes): %v", job.nBytes, err)
+		} else {
+			log.Printf("printed %d bytes to %q paper=%s", job.nBytes, h.cfg.Printer, h.cfg.Paper)
+		}
+		os.Remove(job.path)
+		if job.alsoRemove != "" && job.alsoRemove != job.path {
+			os.Remove(job.alsoRemove)
+		}
+	}
 }
 
 func (h *handler) withCORS(next http.HandlerFunc) http.HandlerFunc {
@@ -404,11 +434,11 @@ func (h *handler) print(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	s := findSumatra(h.cfg, h.exeDir)
+	h.mu.Lock()
 	h.sumatra = s.Path
 	h.sumatraTried = s.Tried
+	h.mu.Unlock()
 
 	src, err := os.CreateTemp("", "ice-fish-ticket-*.pdf")
 	if err != nil {
@@ -416,36 +446,47 @@ func (h *handler) print(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src.Close()
-	defer os.Remove(src.Name())
 	if err := os.WriteFile(src.Name(), body, 0o600); err != nil {
+		os.Remove(src.Name())
 		httpJSON(w, http.StatusInternalServerError, "could not write temp file")
 		return
 	}
 
 	printPath := src.Name()
+	alsoRemove := ""
 	if h.cfg.Paper == "letter" && !isLetterPDF(src.Name()) {
 		out, err := os.CreateTemp("", "ice-fish-letter-*.pdf")
 		if err != nil {
+			os.Remove(src.Name())
 			httpJSON(w, http.StatusInternalServerError, "could not write letter page")
 			return
 		}
 		out.Close()
-		defer os.Remove(out.Name())
 		if err := placeTicketOnLetter(src.Name(), out.Name()); err != nil {
 			log.Printf("letter layout: %v", err)
+			os.Remove(src.Name())
+			os.Remove(out.Name())
 			httpJSON(w, http.StatusInternalServerError, "could not place the ticket on letter paper")
 			return
 		}
 		printPath = out.Name()
+		alsoRemove = src.Name()
 	}
 
-	if err := h.runPrint(printPath); err != nil {
-		log.Printf("print failed (%d bytes): %v", len(body), err)
-		httpJSON(w, http.StatusBadGateway, err.Error())
-		return
+	// Queue the (possibly slow) Sumatra/print_command work and return immediately so the
+	// website does not time out and fall back to window.print after the job is already spooled.
+	h.ensurePrintWorker()
+	job := printJob{path: printPath, nBytes: len(body), alsoRemove: alsoRemove}
+	select {
+	case h.jobs <- job:
+		httpJSON(w, http.StatusAccepted, "")
+	case <-time.After(3 * time.Second):
+		os.Remove(printPath)
+		if alsoRemove != "" {
+			os.Remove(alsoRemove)
+		}
+		httpJSON(w, http.StatusServiceUnavailable, "print queue is busy")
 	}
-	log.Printf("printed %d bytes to %q paper=%s", len(body), h.cfg.Printer, h.cfg.Paper)
-	httpJSON(w, http.StatusOK, "")
 }
 
 func httpJSON(w http.ResponseWriter, code int, errMsg string) {

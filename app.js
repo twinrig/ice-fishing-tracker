@@ -1317,35 +1317,74 @@ async function weighTicketPdf(p, c, opts = {}) {
   }
   return doc.output('blob');
 }
+function helperIsReady(st) {
+  return !!(st && st.ok && st.sumatra_found && st.printer_found);
+}
+function clearHelperPrintError() {
+  S.pendingBrowserPrint = null;
+  const box = $('printHelperError');
+  if (box) box.classList.add('hidden');
+}
+function showHelperPrintError(message, p, c, opts) {
+  S.pendingBrowserPrint = { p, c, opts };
+  const text = $('printHelperErrorText');
+  if (text) text.textContent = message || 'The ticket was sent to the print helper, but it did not confirm. If nothing came out, use Print with browser.';
+  const box = $('printHelperError');
+  if (box) box.classList.remove('hidden');
+}
+async function printPendingWithBrowser() {
+  const pending = S.pendingBrowserPrint;
+  clearHelperPrintError();
+  if (!pending) return;
+  const via = await printWeighTicket(pending.p, pending.c, { ...pending.opts, forceBrowser: true });
+  if (via === 'browser') msg('weighMsg', 'Sent to the browser print dialog.');
+}
 async function sendToHelper(pdfBlob) {
   const r = await fetch(helperUrl() + '/print', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: pdfBlob });
   let detail = '';
   try { detail = await r.text(); } catch (e) {}
-  if (!r.ok) throw new Error(detail || ('print failed (' + r.status + ')'));
+  if (!r.ok) {
+    let errMsg = 'print failed (' + r.status + ')';
+    try { const j = JSON.parse(detail); if (j && j.error) errMsg = j.error; } catch (e) { if (detail) errMsg = detail; }
+    const err = new Error(errMsg);
+    err.helperResponded = true;
+    throw err;
+  }
 }
 
-// Prints from the local helper when it is running; otherwise uses hidden #printArea + window.print
-// (Chrome/Edge started with --kiosk-printing skip the dialog and print to the default printer).
+// Prints from the local helper when it is running and ready. window.print is used only when
+// the helper was unreachable or not ready *before* sending, or when the user clicks
+// "Print with browser". Never auto-fall-back after a POST has been sent (the helper may
+// still print, and Sumatra can take several seconds).
 async function printWeighTicket(p, c, opts = {}) {
   // Online: wait briefly for the server-assigned ticket # so it's on the paper (offline prints the code only).
-  if (!c.ticket_no && S.online && !opts.reprint && !opts.test) {
+  if (!c.ticket_no && S.online && !opts.reprint && !opts.test && !opts.forceBrowser) {
     for (let i = 0; i < 25 && !c.ticket_no; i++) {
       await new Promise(r => setTimeout(r, 100));
       const live = S.catches.find(x => x.id === c.id); if (live?.ticket_no) c = { ...c, ticket_no: live.ticket_no };
     }
   }
-  const st = await helperStatus();
-  if (usePrintHelper() && st && st.ok) {
-    try {
-      const pdf = await weighTicketPdf(p, c, opts);
-      await sendToHelper(pdf);
-      S.printCount = (S.printCount || 0) + 1;
-      setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
-      return 'helper';
-    } catch (e) {
-      console.warn('print helper failed, falling back to browser print', e);
+  if (!opts.forceBrowser && usePrintHelper()) {
+    const st = await helperStatus(true);
+    if (helperIsReady(st)) {
+      try {
+        const pdf = await weighTicketPdf(p, c, opts);
+        await sendToHelper(pdf);
+        S.printCount = (S.printCount || 0) + 1;
+        clearHelperPrintError();
+        setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
+        return 'helper';
+      } catch (e) {
+        // POST was attempted. Do not call window.print — the helper may already have queued a job.
+        console.warn('print helper error after send; not falling back automatically', e);
+        showHelperPrintError((e && e.message) ? ('Print helper: ' + e.message + '. If nothing printed, use Print with browser.') : 'Print helper did not confirm. If nothing printed, use Print with browser.', p, c, opts);
+        return 'helper-error';
+      }
     }
   }
+  return printWeighTicketBrowser(p, c, opts);
+}
+async function printWeighTicketBrowser(p, c, opts = {}) {
   const area = $('printArea');
   area.innerHTML = weighTicketHtml(p, c, opts);
   await Promise.all([...area.querySelectorAll('img')].map(img => (img.decode ? img.decode() : Promise.resolve()).catch(() => {})));
@@ -1364,7 +1403,9 @@ async function testPrintTicket() {
   const c = { id: '00000000-0000-0000-0000-000000000001', ticket_no: 0, species_id: '', weight_lbs: 0, weighed_at: new Date().toISOString(), status: 'active', station: 'Test' };
   try {
     const via = await printWeighTicket(p, c, { test: true, weigher: 'test' });
-    msg('weighMsg', via === 'helper' ? 'Test ticket sent to the printer.' : 'Test ticket: using browser print.');
+    if (via === 'helper') msg('weighMsg', 'Test ticket sent to the printer.');
+    else if (via === 'browser') msg('weighMsg', 'Test ticket: using browser print.');
+    // helper-error already set the error row + message
   } catch (e) {
     msg('weighMsg', 'Test print failed: ' + (e.message || e), false);
   }

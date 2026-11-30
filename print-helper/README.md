@@ -61,7 +61,8 @@ To start the helper by hand instead of the installer, double-click `start.bat` a
 - The weigh-in page checks that address. If the helper is up, it builds a 62×85 mm PDF of the ticket and sends it here.
 - **Letter paper (`paper = letter`, default for the MFC-J5010DW):** the helper places that ticket at the **top-left** of a US Letter page at **100% size**, with **no scaling or rotation**, then prints quietly with SumatraPDF (`-print-to "…"` `-silent` `-print-settings "noscale,paper=Letter"`).
 - **Label stock (`paper = label`, QL-800):** the 62×85 mm PDF is sent to the printer as-is, still with `noscale`.
-- If the helper is not running, the site falls back to the browser’s print (and `--kiosk-printing` if you still have that on the Chrome shortcut).
+- From **v1.0.2**, `/print` places the ticket on the page if needed, **queues** the Sumatra job, and returns immediately (`202`), so a slow printer cannot stall the website.
+- If the helper is not running, the site falls back to the browser’s print (and `--kiosk-printing` if you still have that on the Chrome shortcut). Once a ticket has been sent to the helper, the site will not also call the browser print dialog; it shows **Print with browser** only if you need it.
 
 ## Troubleshooting
 
@@ -104,6 +105,9 @@ Helper **v1.0.1 and later** looks there automatically (`%LOCALAPPDATA%\SumatraPD
    `Stop-Process -Name ice-fish-print -ErrorAction SilentlyContinue; Start-Process "$env:LOCALAPPDATA\IceFishPrint\ice-fish-print.exe" -WorkingDirectory "$env:LOCALAPPDATA\IceFishPrint" -WindowStyle Minimized`
 
    Then refresh the Weigh-in screen (or visit `/status` again). You can also re-run `install-startup.ps1` from a new unzip; it stops the old helper, keeps your existing `config.txt`, and starts the new exe.
+
+**Two copies of every ticket (helper job plus a Chrome job).**  
+The site should use only the helper when it is ready, and must not also call the browser print dialog. Upgrade the website (refresh Weigh-in) and the helper to **v1.0.2** or later. If the helper ever shows an error after a ticket was sent, use **Print with browser** only when nothing came out of the printer — do not press it after a successful helper job.
 
 **The ticket is blown up to fill the letter page, or rotated.**  
 `paper` must be `letter` for the inkjet, and Sumatra must print with `noscale` (the helper sets this; do not print the PDF yourself with “fit to page”). Make sure you are not accidentally using the browser fallback (the status line on the Weigh-in screen should say the printer is ready).

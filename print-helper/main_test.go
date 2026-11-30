@@ -222,7 +222,7 @@ func TestHTTPStatusPrintAndCORS(t *testing.T) {
 		}
 		defer res.Body.Close()
 		b, _ := io.ReadAll(res.Body)
-		if res.StatusCode != 200 {
+		if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusAccepted {
 			t.Fatalf("status %d %s", res.StatusCode, b)
 		}
 		last := filepath.Join(outDir, "last.pdf")
@@ -294,11 +294,20 @@ func TestLabelPaperDoesNotResize(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	if res.StatusCode != 200 {
+	if res.StatusCode != 200 && res.StatusCode != http.StatusAccepted {
 		b, _ := io.ReadAll(res.Body)
 		t.Fatalf("status %d %s", res.StatusCode, b)
 	}
-	dims, err := api.PageDimsFile(filepath.Join(outDir, "last.pdf"))
+	// async queue: wait briefly for the mock command to copy the file
+	last := filepath.Join(outDir, "last.pdf")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(last); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	dims, err := api.PageDimsFile(last)
 	if err != nil || len(dims) == 0 {
 		t.Fatalf("dims %v %v", dims, err)
 	}
@@ -520,7 +529,7 @@ func TestHTTPStatusReportsSumatraSearch(t *testing.T) {
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if body["version"] != "1.0.1" {
+	if body["version"] != helperVersion {
 		t.Fatalf("version %v", body["version"])
 	}
 	if body["sumatra_found"] != true || body["sumatra"] != exe {
@@ -539,4 +548,54 @@ func TestHTTPStatusReportsSumatraSearch(t *testing.T) {
 	if !saw {
 		t.Fatalf("sumatra_tried should include the found path, got %v", tried)
 	}
+}
+
+func TestPrintReturnsBeforeSlowCommand(t *testing.T) {
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "out")
+	if err := os.Mkdir(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mock := filepath.Join(dir, "slow-print.sh")
+	script := "#!/bin/sh\nsleep 2\ncp \"$1\" \"" + outDir + "/last.pdf\"\n"
+	if err := os.WriteFile(mock, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := &handler{cfg: Config{Printer: "Brother MFC-J5010DW Printer", Paper: "letter", PrintCommand: mock, LogFile: filepath.Join(dir, "t.log")}, exeDir: dir}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/print", h.withCORS(h.print))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go http.Serve(ln, mux)
+	ticket := filepath.Join(dir, "ticket.pdf")
+	writeTestPDF(t, ticket, 62, 85)
+	raw, _ := os.ReadFile(ticket)
+	start := time.Now()
+	req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/print", bytes.NewReader(raw))
+	req.Header.Set("Origin", "http://127.0.0.1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	elapsed := time.Since(start)
+	if res.StatusCode != http.StatusAccepted && res.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("status %d %s", res.StatusCode, b)
+	}
+	if elapsed > 500*time.Millisecond {
+		t.Fatalf("POST should return as soon as the job is queued, took %s", elapsed)
+	}
+	last := filepath.Join(outDir, "last.pdf")
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(last); err == nil {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("queued print never produced a file")
 }
