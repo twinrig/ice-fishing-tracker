@@ -1,17 +1,32 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace IceFishWeighIn.Core;
 
-/// <summary>One weigh-in waiting to upload. The Catch already has its final id (client UUID), so
-/// uploading twice is harmless (upsert on id). The server assigns ticket_no when it arrives.</summary>
-public sealed class PendingWeighIn
+/// <summary>One change waiting to upload (FIFO). v0.1 queue files only had weigh-ins ({"catch": …}); those
+/// still load as Kind=insert, Table=catches. Inserts carry their final id (client UUID), so uploading twice is
+/// harmless (upsert on id). Updates are absolute values (a patch), like the web's queue.</summary>
+public sealed class PendingOp
 {
-    public Catch Catch { get; set; } = new();
+    public string Kind { get; set; } = "insert";      // insert | update
+    public string Table { get; set; } = "catches";    // catches | participants
+    /// <summary>Weigh-in insert.</summary>
+    public Catch? Catch { get; set; }
+    /// <summary>Participant insert (the exact row sent to Supabase).</summary>
+    public JsonObject? Row { get; set; }
+    /// <summary>Update target + absolute-value patch.</summary>
+    public Guid? Id { get; set; }
+    public JsonObject? Patch { get; set; }
+    public Guid? TournamentId { get; set; }
     public DateTimeOffset QueuedAt { get; set; } = DateTimeOffset.UtcNow;
     public int Attempts { get; set; }
     public string? Error { get; set; }
+
+    [JsonIgnore] public Guid TargetId => Kind == "update" ? Id ?? Guid.Empty : Catch?.Id ?? (Row?["id"] is JsonNode n ? Guid.Parse(n.GetValue<string>()) : Guid.Empty);
+    [JsonIgnore] public Guid? Tid => TournamentId ?? Catch?.TournamentId ?? (Row?["tournament_id"] is JsonNode n ? Guid.Parse(n.GetValue<string>()) : null);
 }
 
 public sealed class TournamentCache
@@ -59,16 +74,21 @@ public sealed class LocalStore
     void Write<T>(string name, T value) { lock (_lock) DataFiles.WriteAtomic(P(name), JsonSerializer.Serialize(value, Json.Indented)); }
 
     // queue
-    public List<PendingWeighIn> LoadQueue() => Read("queue.json", new List<PendingWeighIn>());
-    public void SaveQueue(List<PendingWeighIn> q) => Write("queue.json", q);
-    public List<PendingWeighIn> LoadFailed() => Read("failed.json", new List<PendingWeighIn>());
-    public void SaveFailed(List<PendingWeighIn> q) => Write("failed.json", q);
+    public List<PendingOp> LoadQueue() => Read("queue.json", new List<PendingOp>());
+    public void SaveQueue(List<PendingOp> q) => Write("queue.json", q);
+    public List<PendingOp> LoadFailed() => Read("failed.json", new List<PendingOp>());
+    public void SaveFailed(List<PendingOp> q) => Write("failed.json", q);
 
     // cache
     public TournamentCache? LoadCache(Guid tid) => Read<TournamentCache?>($"cache-{tid:N}.json", null);
     public void SaveCache(Guid tid, TournamentCache c) { c.SavedAt = DateTimeOffset.UtcNow; Write($"cache-{tid:N}.json", c); }
     public CachedProfile? LoadProfile() => Read<CachedProfile?>("profile.json", null);
     public void SaveProfile(CachedProfile? p) { if (p == null) Delete("profile.json"); else Write("profile.json", p); }
+    public void DeleteCache(Guid tid) { Delete($"cache-{tid:N}.json"); Delete($"codes-{tid:N}.json"); }
+
+    // badge numbers reserved for offline walk-ups (reserve_participant_codes)
+    public List<string> LoadCodePool(Guid tid) => Read($"codes-{tid:N}.json", new List<string>());
+    public void SaveCodePool(Guid tid, List<string> codes) => Write($"codes-{tid:N}.json", codes);
 
     // printed tickets (never auto-print the same ticket twice; later prints say REPRINT)
     public Dictionary<Guid, int> LoadPrinted() => Read("printed.json", new Dictionary<Guid, int>());

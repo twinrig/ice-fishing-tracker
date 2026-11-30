@@ -1,3 +1,4 @@
+using SkiaSharp;
 using System.Net.Sockets;
 
 namespace IceFishWeighIn.Core.Printing;
@@ -30,6 +31,39 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
             {
                 var png = await Task.Run(() => TicketRenderer.RenderPng(ticket), ct);
                 await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper), ct);
+                break;
+            }
+        }
+    }
+
+    /// <summary>Prints another 62 mm-wide black-and-white image (the badge card) through the same printer paths.
+    /// One attempt, no fallback — same rules as tickets.</summary>
+    public async Task PrintBitmapAsync(Func<SKBitmap> render, int heightHundredths, string documentName, CancellationToken ct = default)
+    {
+        var s = settings();
+        switch (s.PrintMode)
+        {
+            case PrintMode.Off:
+                throw new PrintException("Printing is off (Settings).", sent: false);
+            case PrintMode.Direct:
+            {
+                QlModel model;
+                DirectTarget target;
+                try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
+                catch (Exception e) { throw new PrintException(e.Message, sent: false); }
+                var job = await Task.Run(() => { using var bmp = render(); return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp)); }, ct);
+                if (target.IsTcp) await SendTcpAsync(target, job, ct);
+                else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
+                break;
+            }
+            default:
+            {
+                var png = await Task.Run(() =>
+                {
+                    using var bmp = render(); using var img = SKImage.FromBitmap(bmp); using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+                    return data.ToArray();
+                }, ct);
+                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, heightHundredths, documentName), ct);
                 break;
             }
         }

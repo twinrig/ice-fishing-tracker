@@ -95,11 +95,11 @@ public class CoreTests
         var dir = Path.Combine(Path.GetTempPath(), "ifw-test-" + Guid.NewGuid().ToString("N"));
         var store = new LocalStore(dir);
         var c = new Catch { Id = Guid.NewGuid(), TournamentId = Guid.NewGuid(), ParticipantId = Guid.NewGuid(), SpeciesId = Guid.NewGuid(), WeightLbs = 1.25m, WeighedAt = DateTimeOffset.UtcNow };
-        store.SaveQueue([new PendingWeighIn { Catch = c }]);
+        store.SaveQueue([new PendingOp { Catch = c }]);
         var back = new LocalStore(dir).LoadQueue();
         Assert.Single(back);
-        Assert.Equal(c.Id, back[0].Catch.Id);
-        Assert.Equal(1.25m, back[0].Catch.WeightLbs);
+        Assert.Equal(c.Id, back[0].Catch!.Id);
+        Assert.Equal(1.25m, back[0].Catch!.WeightLbs);
 
         var s = new StationSettings { Station = "A", PrintMode = PrintMode.Direct, DirectTarget = "tcp://192.168.1.115:9100", DirectModel = "QL-1060N" };
         var path = Path.Combine(dir, "settings.json");

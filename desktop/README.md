@@ -1,10 +1,12 @@
 # Ice Fish Fest – Weigh-in Station (Windows app)
 
-A Windows desktop app for the **weigh-in laptops**. It talks to the same Supabase database as the tracker
-website and prints tickets straight to the label printer — no browser, no print helper, no print dialog.
-The **leaderboard, big screen, registration and admin/setup stay on the website** for now.
+A Windows desktop app for the **weigh-in and registration laptops**. It talks to the same Supabase database
+as the tracker website and prints tickets and badge cards straight to the label printer — no browser, no
+print helper, no print dialog. It does everything the website's **Normal** and **Admin** modes do (weigh-in,
+ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
+screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.1.0 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.0 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -29,9 +31,52 @@ The app tells you when a newer `weighin-app` release is on GitHub.
 3. Type the **weight in pounds** (e.g. `2.35`) and press Enter or **Save & Print Ticket**.
 
 The ticket shows ticket #, ticket code, angler, badge/division, species, weight and the time in Central
-time. The right side shows a preview of the last ticket and the recent weigh-ins; select one and click
-**Reprint selected** for another copy (it prints marked **REPRINT**). Edits and voids are still done on
-the website's Weigh-in tab.
+time. The right side shows a preview of the last ticket and the ticket list (newest first).
+
+**Tickets:** search like the website — `#12` (ticket number), `42` or `2026_42` (badge), the 8-character
+ticket code, or any part of a name / species / station / note; tick **Show voided** to include voided ones.
+Select a ticket and click **Reprint selected** for another copy (marked **REPRINT**), or double-click /
+**Open / edit** to change the angler, species, weight or note, **Void** it (a reason is required) or
+**Restore** it, and see its change history. The server keeps the ticket number, weigh time and station and
+records every change, exactly like the website.
+
+## Modes (same accounts and rules as the website)
+
+* **Normal** accounts: Weigh-in and Participants tabs.
+* **Admin** accounts get a **Normal / Admin mode** picker at the top. Admin mode asks for the **admin PIN**
+  (checked by the database, same messages and 5-minute lockout as the website) and adds the **Setup** and
+  **Issues** tabs. It locks after 10 minutes without keyboard/mouse use, when you switch back to Normal, or
+  when you sign out. The unlock belongs to this app's sign-in, so unlocking here doesn't unlock a browser
+  (and vice versa).
+
+## Participants
+
+* **Find by number** shows the angler's **badge card** (name, division / age / hole tickets, barcode, QR code
+  and number) with a **Print card** button. Every row in the list has **Edit** and **Print Card**.
+* **+ Walk-up registration**: name, age or birth date (age is worked out as of the event date), email,
+  phone, one/two hole ticket — the same checks as the website. Kids are placed in their youth division
+  automatically. The app keeps ~25 badge numbers reserved on the laptop, so walk-ups get a number (and a
+  card) even with no Wi-Fi; the registration uploads with everything else.
+* Filter by name or number; type `!` to list anglers who still need an age. The counts line shows adults,
+  one/two-hole tickets, missing ages and missing email/phone.
+
+The badge card is 62 mm × 3.5 in and prints through the same printer settings as tickets (Direct to a QL,
+or a Windows printer with paper "label" = 62 mm × 3.5 in page, "letter" = top-left of the sheet).
+
+## Setup (Admin mode)
+
+Same as the website's Setup tab: create / edit a tournament (name, year, event date, status, public
+leaderboard on/off), species list, youth divisions (age ranges, with the same warnings), public leaderboard
+and big-screen links, big-screen scroll speed / pause / header image, **participant CSV import** (preview
+first; re-importing the same file never duplicates — ids are the same as the website's import), **exports**
+(participants, weigh-ins and leaderboard CSV, same columns as the website) and the **danger zone** (delete a
+tournament by typing its name).
+
+## Report an issue / Issues
+
+**⚑ Report an issue** (any staff account) sends a bug / feature / question with screen, mode, tournament,
+app version and sync state attached, and shows "Your reports" with their status and admin notes. In Admin
+mode the **Issues** tab lists every report (red badge = open ones) with status, priority and admin notes.
 
 ## Printer settings
 
@@ -76,8 +121,10 @@ weigh-in's ID — and it's searchable on the website's ticket list. Once uploade
 Recent list; reprint if the angler wants a copy with the number. The weigh time on the ticket is the
 moment it was weighed, so late uploads don't change who weighed first.
 
-If the server **rejects** a weigh-in (for example, the angler was deleted), it moves to **N failed** in the
-top bar with the reason; you can try again or discard it.
+Ticket edits / voids and walk-up registrations go through the same queue. Click the **waiting** or
+**failed** chip to see every change, upload now, try rejected ones again or discard them. If the server
+**rejects** a change (for example, the angler was deleted, or Admin mode had locked), it moves to **N failed
+to upload** with the reason.
 
 You can start the app and keep weighing offline if you signed in on this laptop before (the angler list
 and species are cached). Signing in the first time needs the internet.
@@ -91,15 +138,16 @@ says **REPRINT**.
 ## Files and logs
 
 `%LOCALAPPDATA%\IceFishWeighIn\`: `settings.json`, `queue.json` (waiting to upload), `failed.json`,
-`cache-*.json` (offline copy of the tournament), `printed.json`, `session.bin` (sign-in, encrypted for
+`cache-*.json` (offline copy of the tournament), `codes-*.json` (badge numbers reserved for offline walk-ups),
+`printed.json`, `session.bin` (sign-in, encrypted for
 this Windows user), `app.log`.
 
 ## Security
 
 The app ships only the public (publishable) Supabase key — the same one in the website's `config.js`.
 Everything is enforced by the database's Row Level Security, so a staff account can do exactly what it can
-do on the website. There is no secret or service-role key in the app. Admin mode (PIN) isn't needed for
-weigh-ins and isn't in this app.
+do on the website. There is no secret or service-role key in the app. The admin PIN is checked by the
+database (`verify_admin_pin`); the app never stores it.
 
 ## Building from source
 

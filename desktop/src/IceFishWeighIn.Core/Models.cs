@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace IceFishWeighIn.Core;
@@ -15,12 +16,26 @@ public static class Json
     public static readonly JsonSerializerOptions Indented = new(Options) { WriteIndented = true };
 }
 
+public sealed class DivisionRange
+{
+    public int? Min { get; set; }
+    public int? Max { get; set; }
+}
+
 public sealed class Tournament
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public int Year { get; set; }
     public string? Status { get; set; }
+    /// <summary>"YYYY-MM-DD" or null.</summary>
+    public string? EventDate { get; set; }
+    public bool PublicVisible { get; set; } = true;
+    public List<string>? AgeGroups { get; set; }
+    public Dictionary<string, DivisionRange>? AgeGroupRanges { get; set; }
+    public int? ScreenScrollSpeed { get; set; }
+    public int? ScreenPauseSeconds { get; set; }
+    public string? HeaderImageUrl { get; set; }
     public override string ToString() => $"{Name} ({Year}){(Status == "active" ? " • live" : "")}";
 }
 
@@ -39,6 +54,46 @@ public sealed class Participant
     public string DisplayName { get; set; } = "";
     public string? AgeGroup { get; set; }
     public int? Age { get; set; }
+    /// <summary>"YYYY-MM-DD" or null.</summary>
+    public string? BirthDate { get; set; }
+    public string? Email { get; set; }
+    public string? Phone { get; set; }
+    public int? HoleTickets { get; set; }
+    public string? Source { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+
+    [JsonIgnore] public bool Pending { get; set; }
+    [JsonIgnore] public bool Failed { get; set; }
+}
+
+public sealed class CatchHistory
+{
+    public Guid Id { get; set; }
+    public Guid CatchId { get; set; }
+    public DateTimeOffset ChangedAt { get; set; }
+    public string? Action { get; set; }
+    public string? ChangedByEmail { get; set; }
+    public JsonObject? Changes { get; set; }
+}
+
+public sealed class Issue
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public string Title { get; set; } = "";
+    public string? Description { get; set; }
+    public string Type { get; set; } = "bug";
+    public string Priority { get; set; } = "normal";
+    public string Status { get; set; } = "open";
+    public string? ReporterName { get; set; }
+    public string? ReporterEmail { get; set; }
+    public string? AdminNotes { get; set; }
+    public JsonObject? Context { get; set; }
+
+    public static readonly Dictionary<string, string> Statuses = new() { ["open"] = "Open", ["in_progress"] = "In progress", ["done"] = "Done", ["wont_fix"] = "Won't fix" };
+    public static readonly Dictionary<string, string> Types = new() { ["bug"] = "Bug", ["feature"] = "Feature", ["question"] = "Question" };
+    public static readonly Dictionary<string, string> Priorities = new() { ["low"] = "Low", ["normal"] = "Normal", ["high"] = "High" };
 }
 
 /// <summary>A weigh-in. Id is generated on this laptop (so uploads are idempotent); TicketNo is assigned by the server.</summary>

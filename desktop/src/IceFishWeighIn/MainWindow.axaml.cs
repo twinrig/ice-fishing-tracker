@@ -19,8 +19,13 @@ public partial class MainWindow : Window
     Guid? _speciesId;
     Catch? _lastCatch;          // shown in the preview; Reprint uses it
     Catch? _printProblemCatch;  // a ticket whose print needs a manual decision
-    bool _busy, _suppressTournamentChange, _confirmDiscard;
-    readonly DispatcherTimer _syncTimer, _refreshTimer, _printerTimer;
+    bool _busy, _suppressTournamentChange, _suppressMode;
+    readonly DispatcherTimer _syncTimer, _refreshTimer, _printerTimer, _adminTimer;
+    readonly ParticipantsView _participants;
+    readonly SetupView _setup;
+    readonly IssuesView _issues;
+    DateTimeOffset _lastActivity = DateTimeOffset.UtcNow;
+    int _ticketLimit = 50;
     (Version version, string url)? _update;
 
     public MainWindow() : this(new WeighInService()) { }
@@ -30,6 +35,27 @@ public partial class MainWindow : Window
         _svc = svc;
         InitializeComponent();
         _svc.Changed += () => Dispatcher.UIThread.Post(Render);
+        _participants = new ParticipantsView(_svc, () => this);
+        _setup = new SetupView(_svc, () => this);
+        _issues = new IssuesView(_svc, ReportIssue);
+        ParticipantsTab.Content = _participants; SetupTab.Content = _setup; IssuesTab.Content = _issues;
+        MainArea.SelectionChanged += async (_, e) =>
+        {
+            if (e.Source != MainArea) return;
+            RenderViews();
+            if (MainArea.SelectedItem == IssuesTab && _svc.AdminMode) await _issues.Load();
+        };
+        ModeBox.SelectionChanged += async (_, _) => await ChangeMode();
+        ReportButton.Click += async (_, _) => await ReportIssue();
+        TicketSearch.TextChanged += (_, _) => { _ticketLimit = 50; RenderRecent(); };
+        ShowVoided.IsCheckedChanged += (_, _) => RenderRecent();
+        MoreButton.Click += (_, _) => { _ticketLimit += 100; RenderRecent(); };
+        OpenTicketButton.Click += async (_, _) => { if (RecentList.SelectedItem is RecentItem r) await OpenTicket(r.Catch); };
+        RecentList.DoubleTapped += async (_, _) => { if (RecentList.SelectedItem is RecentItem r) await OpenTicket(r.Catch); };
+        // Admin mode locks after 10 minutes without keyboard / mouse use (like the web app).
+        AddHandler(KeyDownEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         SignInButton.Click += async (_, _) => await SignIn();
         PasswordInput.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SignIn(); };
@@ -43,22 +69,17 @@ public partial class MainWindow : Window
         SaveButton.Click += async (_, _) => await Save();
         PrintAgainButton.Click += async (_, _) => { if (_printProblemCatch is { } c) await Print(c, manual: true); };
         ReprintButton.Click += async (_, _) => { if (RecentList.SelectedItem is RecentItem r) await Print(r.Catch, manual: true); };
-        RecentList.SelectionChanged += (_, _) => { ReprintButton.IsEnabled = RecentList.SelectedItem is RecentItem; if (RecentList.SelectedItem is RecentItem r) ShowPreview(r.Catch); };
+        RecentList.SelectionChanged += (_, _) => { ReprintButton.IsEnabled = OpenTicketButton.IsEnabled = RecentList.SelectedItem is RecentItem; if (RecentList.SelectedItem is RecentItem r) ShowPreview(r.Catch); };
         RefreshButton.Click += async (_, _) => { await _svc.FlushAsync(); await _svc.RefreshAsync(); await CheckPrinter(); };
         TournamentBox.SelectionChanged += async (_, _) =>
         {
             if (_suppressTournamentChange || TournamentBox.SelectedItem is not Tournament t || t.Id == _svc.TournamentId) return;
             ClearAngler(focus: false);
             await _svc.SelectTournamentAsync(t.Id);
+            _setup.Reload();
         };
-        QueueChip.Click += async (_, _) => await _svc.FlushAsync();
-        RetryFailedButton.Click += async (_, _) => { FailedChip.Flyout?.Hide(); await _svc.RetryFailedAsync(); };
-        DiscardFailedButton.Click += (_, _) =>
-        {
-            if (!_confirmDiscard) { _confirmDiscard = true; DiscardFailedButton.Content = "Click again to discard (they won't be saved)"; return; }
-            _confirmDiscard = false; DiscardFailedButton.Content = "Discard…";
-            FailedChip.Flyout?.Hide(); _svc.DiscardFailed();
-        };
+        QueueChip.Click += async (_, _) => { await Dialogs.Queue(this, _svc); Render(); };
+        FailedChip.Click += async (_, _) => { await Dialogs.Queue(this, _svc); Render(); };
         BannerButton.Click += (_, _) => { if (_update is { } u) OpenUrl(u.url); };
 
         _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -67,12 +88,14 @@ public partial class MainWindow : Window
         _refreshTimer.Tick += async (_, _) => await _svc.RefreshAsync();
         _printerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
         _printerTimer.Tick += async (_, _) => await CheckPrinter();
+        _adminTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        _adminTimer.Tick += async (_, _) => { if (_svc.AdminMode) { await _svc.AdminWatchAsync(_lastActivity); if (_svc.AdminMode && MainArea.SelectedItem != IssuesTab) await LoadIssueCount(); } };
 
         Opened += async (_, _) => await Start();
         Closing += (_, e) =>
         {
             if (_svc.Queue.Count > 0)
-                Log.Write($"Closing with {_svc.Queue.Count} weigh-ins waiting; they stay in queue.json and upload next time.");
+                Log.Write($"Closing with {_svc.Queue.Count} changes waiting; they stay in queue.json and upload next time.");
         };
     }
 
@@ -82,7 +105,8 @@ public partial class MainWindow : Window
         try { await _svc.StartAsync(); }
         catch (Exception e) { Log.Write("Start: " + e); }
         Render();
-        _syncTimer.Start(); _refreshTimer.Start(); _printerTimer.Start();
+        _syncTimer.Start(); _refreshTimer.Start(); _printerTimer.Start(); _adminTimer.Start();
+        if (_svc.AdminMode) await LoadIssueCount();
         await CheckPrinter();
         if (_svc.Queue.Count > 0) _ = _svc.FlushAsync();
         if (_svc.Settings.CheckForUpdates)
@@ -101,7 +125,18 @@ public partial class MainWindow : Window
         var signedIn = !_svc.NeedsSignIn && _svc.Profile != null;
         SignInPanel.IsVisible = !signedIn;
         MainArea.IsVisible = signedIn;
-        SignOutButton.IsVisible = SettingsButton.IsVisible = TournamentBox.IsVisible = signedIn;
+        SignOutButton.IsVisible = SettingsButton.IsVisible = TournamentBox.IsVisible = ReportButton.IsVisible = signedIn;
+        ModeBox.IsVisible = signedIn && _svc.IsAdminAccount;
+        _suppressMode = true;
+        ModeBox.SelectedItem = ModeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == (_svc.AdminMode ? "admin" : "normal"));
+        _suppressMode = false;
+        AdminChip.IsVisible = _svc.AdminMode;
+        AdminText.Text = _svc.AdminUntil is { } until ? $"Admin mode (unlocked until {CentralTime.FormatTime(until)})" : "Admin mode";
+        SetupTab.IsVisible = IssuesTab.IsVisible = _svc.AdminMode;
+        if (!_svc.AdminMode && (MainArea.SelectedItem == SetupTab || MainArea.SelectedItem == IssuesTab)) MainArea.SelectedItem = WeighTab;
+        var openIssues = _svc.OpenIssueCount;
+        IssuesBadge.IsVisible = openIssues > 0; IssuesBadgeText.Text = openIssues.ToString();
+        if (_svc.Notice is { } notice) { _svc.Notice = null; Say(notice, false); }
         UserText.Text = signedIn ? _svc.Weigher : "";
         StationText.Text = string.IsNullOrWhiteSpace(_svc.Settings.Station) ? "" : "Station " + _svc.Settings.Station;
 
@@ -119,9 +154,7 @@ public partial class MainWindow : Window
         QueueChip.IsVisible = q > 0;
         QueueChip.Content = $"{q} waiting to upload" + (_svc.NeedsSignIn ? " (sign in)" : "");
         FailedChip.IsVisible = _svc.Failed.Count > 0;
-        FailedChip.Content = $"{_svc.Failed.Count} failed";
-        FailedText.Text = string.Join("\n", _svc.Failed.Select(f =>
-            $"{CentralTime.FormatTime(f.Catch.WeighedAt)} {_svc.ParticipantById(f.Catch.ParticipantId)?.DisplayName ?? "?"} {Codes.FormatLbs(f.Catch.WeightLbs)} – {f.Error}"));
+        FailedChip.Content = $"{_svc.Failed.Count} failed to upload";
 
         // banner: errors first, then update notice
         if (_svc.LastError is { } err) { Banner.IsVisible = true; BannerText.Text = err; BannerButton.IsVisible = false; }
@@ -130,6 +163,7 @@ public partial class MainWindow : Window
 
         RenderSpecies();
         RenderRecent();
+        RenderViews();
         if (_lastCatch != null && RecentList.SelectedItem == null) ShowPreview(_svc.Data.Catches.FirstOrDefault(c => c.Id == _lastCatch.Id) ?? _lastCatch);
     }
 
@@ -157,21 +191,68 @@ public partial class MainWindow : Window
         if (id != null) WeightInput.Focus();
     }
 
+    void RenderViews()
+    {
+        if (MainArea.SelectedItem == ParticipantsTab) _participants.Render();
+        else if (MainArea.SelectedItem == SetupTab) _setup.Render();
+        else if (MainArea.SelectedItem == IssuesTab) _issues.Render();
+    }
+
     void RenderRecent()
     {
         var selected = (RecentList.SelectedItem as RecentItem)?.Catch.Id;
-        var items = _svc.RecentCatches().Select(c =>
+        var q = (TicketSearch.Text ?? "").Trim();
+        var all = _svc.SearchTickets(q, ShowVoided.IsChecked == true);
+        TicketCount.Text = q.Length > 0 ? $"{all.Count} match{(all.Count == 1 ? "" : "es")}" : $"{_svc.Data.Catches.Count} ticket{(_svc.Data.Catches.Count == 1 ? "" : "s")} • newest first";
+        MoreButton.IsVisible = all.Count > _ticketLimit;
+        var items = all.Take(_ticketLimit).Select(c =>
         {
             var p = _svc.ParticipantById(c.ParticipantId);
-            var status = c.Failed ? "upload failed" : c.Pending ? "waiting to upload" : c.Status == "voided" ? "voided" : c.Status == "held" ? "held" : "";
+            var edited = c.UpdatedAt is { } u && c.CreatedAt is { } cr && (u - cr).TotalSeconds > 2;
+            var status = c.Failed ? "upload failed" : c.Pending ? "not synced" : c.Status == "voided" ? "voided" : c.Status == "held" ? "held" : edited ? "edited" : "";
             var printed = _svc.TimesPrinted(c.Id) switch { 0 => "", 1 => "printed", var n => $"printed ×{n}" };
-            var line2 = string.Join(" • ", new[] { Codes.TicketLabel(c), CentralTime.FormatTime(c.WeighedAt), _svc.SpeciesById(c.SpeciesId)?.Name, c.Station, status, printed }
+            var line2 = string.Join(" • ", new[] { Codes.TicketLabel(c), CentralTime.FormatTime(c.WeighedAt), _svc.SpeciesById(c.SpeciesId)?.Name, c.Station, status, printed, c.Note }
                 .Where(x => !string.IsNullOrEmpty(x)));
             var brush = c.Failed || c.Status == "voided" ? Brushes.Firebrick : c.Pending ? Brushes.DarkOrange : Brushes.SlateGray;
-            return new RecentItem(c, $"{p?.DisplayName ?? "?"}  {p?.ParticipantCode}", line2, brush, Codes.FormatLbs(c.WeightLbs));
+            return new RecentItem(c, $"{p?.DisplayName ?? "?"}  {p?.ParticipantCode}", line2, brush, Codes.FormatLbs(c.WeightLbs) + (c.Status == "voided" ? " (void)" : ""));
         }).ToList();
         RecentList.ItemsSource = items;
         if (selected != null) RecentList.SelectedItem = items.FirstOrDefault(i => i.Catch.Id == selected);
+    }
+
+    async Task OpenTicket(Catch c)
+    {
+        var m = await Dialogs.Ticket(this, _svc, c, x => Print(x, manual: true));
+        if (m != null) Say(m);
+        Render();
+    }
+
+    // ------------------------------------------------------------------ modes / issues
+    async Task ChangeMode()
+    {
+        if (_suppressMode) return;
+        var want = (ModeBox.SelectedItem as ComboBoxItem)?.Tag as string;
+        if (want == "admin" && !_svc.AdminMode)
+        {
+            if (await Dialogs.AdminPin(this, _svc)) { _lastActivity = DateTimeOffset.UtcNow; await LoadIssueCount(); }
+        }
+        else if (want == "normal" && _svc.AdminMode) _svc.UseNormalMode();
+        Render();
+    }
+
+    async Task LoadIssueCount()
+    {
+        try { await _svc.LoadIssuesAsync(); } catch (Exception e) { Log.Write("Issues: " + e.Message); }
+        Render();
+    }
+
+    async Task ReportIssue()
+    {
+        var view = MainArea.SelectedItem == ParticipantsTab ? "participants" : MainArea.SelectedItem == SetupTab ? "setup" : MainArea.SelectedItem == IssuesTab ? "issues" : "weighin";
+        var ctx = _svc.IssueContext(view);
+        ctx["screen"] = $"{(int)Bounds.Width}x{(int)Bounds.Height}";
+        await Dialogs.Issue(this, _svc, ctx);
+        if (_svc.AdminMode) await LoadIssueCount();
     }
 
     void ShowPreview(Catch c)
@@ -202,6 +283,7 @@ public partial class MainWindow : Window
         {
             await _svc.SignInAsync(email, pw);
             PasswordInput.Text = ""; SignInMessage.Text = "";
+            MainArea.SelectedItem = WeighTab; _setup.Reload();
         }
         catch (OfflineException) { SignInMessage.Text = "Can't reach the server. Check the Wi-Fi and try again."; }
         catch (ApiException e) { SignInMessage.Text = e.Message; }
@@ -212,7 +294,10 @@ public partial class MainWindow : Window
     async Task SignOut()
     {
         if (_svc.Queue.Count > 0)
-            Say($"{_svc.Queue.Count} weigh-ins are still waiting to upload. They stay on this laptop and upload after the next sign-in.", ok: false);
+        {
+            if (!await Dialogs.Confirm(this, "Sign out?", $"{_svc.Queue.Count} change(s) haven't uploaded yet. They stay on this laptop and upload after the next sign-in. Sign out anyway?", "Sign out")) return;
+            Say($"{_svc.Queue.Count} changes are still waiting to upload. They stay on this laptop and upload after the next sign-in.", ok: false);
+        }
         ClearAngler(focus: false);
         await _svc.SignOutAsync();
         Render(); FocusStart();

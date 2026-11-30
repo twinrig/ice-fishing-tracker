@@ -21,6 +21,12 @@ public sealed class StationSettings
     public bool AutoPrint { get; set; } = true;
     public Guid? TournamentId { get; set; }
     public bool CheckForUpdates { get; set; } = true;
+    /// <summary>Last mode on this laptop ("admin" or "normal"). Admin only comes back if the server says the PIN unlock is still valid.</summary>
+    public string Mode { get; set; } = "normal";
+    /// <summary>When the server said the admin unlock ends (used offline only, like the web).</summary>
+    public DateTimeOffset? AdminUntil { get; set; }
+    /// <summary>Name used on issue reports.</summary>
+    public string? ReporterName { get; set; }
 
     public static StationSettings Load(string path)
     {

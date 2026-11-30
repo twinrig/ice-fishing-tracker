@@ -17,7 +17,8 @@ public static class DriverPrinter
         OperatingSystem.IsWindows() && InstalledPrinters().Any(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
 
     /// <param name="paper">"letter" = top-left of the printer's default paper; "label" = 62x85 mm page (QL driver).</param>
-    public static void Print(string printerName, byte[] ticketPng, string paper)
+    /// <param name="heightHundredths">Page height in 1/100 inch: 335 for the 85 mm ticket, 350 for a 3.5 in badge card.</param>
+    public static void Print(string printerName, byte[] ticketPng, string paper, int heightHundredths = 335, string documentName = "Ice Fish Fest ticket")
     {
         if (!OperatingSystem.IsWindows()) throw new PrintException("Windows printing only works on Windows.", sent: false);
         using var ms = new MemoryStream(ticketPng);
@@ -25,19 +26,20 @@ public static class DriverPrinter
         using var doc = new PrintDocument();
         doc.PrinterSettings.PrinterName = printerName;
         if (!doc.PrinterSettings.IsValid) throw new PrintException($"Printer \"{printerName}\" not found.", sent: false);
-        doc.DocumentName = "Ice Fish Fest ticket";
+        doc.DocumentName = documentName;
         doc.PrintController = new StandardPrintController(); // no "Printing…" dialog
         doc.OriginAtMargins = false;
         doc.DefaultPageSettings.Color = false;
         doc.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
         doc.DefaultPageSettings.Landscape = false;
-        const int wHund = 244, hHund = 335; // 62 x 85 mm in 1/100 inch
+        const int wHund = 244; // 62 mm in 1/100 inch
+        int hHund = heightHundredths; // 85 mm ticket = 335
         if (string.Equals(paper, "label", StringComparison.OrdinalIgnoreCase))
         {
             var match = doc.PrinterSettings.PaperSizes.Cast<PaperSize>()
                 .FirstOrDefault(p => Math.Abs(p.Width - wHund) <= 4 && (p.Height == 0 || p.Height >= hHund - 4))
                 ?? doc.PrinterSettings.PaperSizes.Cast<PaperSize>().FirstOrDefault(p => p.PaperName.Contains("62", StringComparison.Ordinal));
-            doc.DefaultPageSettings.PaperSize = match ?? new PaperSize("Ticket 62x85mm", wHund, hHund);
+            doc.DefaultPageSettings.PaperSize = match ?? new PaperSize(hHund == 335 ? "Ticket 62x85mm" : $"Label 62mm x {hHund / 100.0:0.##}in", wHund, hHund);
         }
         doc.PrintPage += (_, e) =>
         {

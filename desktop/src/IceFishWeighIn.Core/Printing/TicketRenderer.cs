@@ -64,7 +64,7 @@ public static class TicketRenderer
         catch { return null; }
     });
 
-    static SKTypeface Face(bool bold, bool mono = false)
+    internal static SKTypeface Face(bool bold, bool mono = false)
     {
         var style = bold ? SKFontStyle.Bold : SKFontStyle.Normal;
         foreach (var fam in mono ? new[] { "Courier New", "Liberation Mono", "DejaVu Sans Mono" } : new[] { "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans" })

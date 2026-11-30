@@ -235,10 +235,11 @@ Edits work offline like weigh-ins and sync later; leaderboards update on their o
 
 ## Windows weigh-in app (alpha, optional)
 
-Weigh-in laptops can run the **Windows weigh-in app** instead of the website's Weigh-in tab. It uses the same
-Supabase database and staff sign-in, saves weigh-ins on the laptop when the Wi-Fi drops, and prints straight to a
-Brother QL-800 / QL-1060N (or any Windows printer) without the print helper. The leaderboard, big screen,
-registration and admin stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
+Weigh-in and registration laptops can run the **Windows weigh-in app** instead of the website. It uses the same
+Supabase database, staff sign-in, admin PIN and rules, saves changes on the laptop when the Wi-Fi drops, and prints
+tickets and badge cards straight to a Brother QL-800 / QL-1060N (or any Windows printer) without the print helper.
+Since v0.2.0 it covers everything in the website's Normal and Admin modes (weigh-in, ticket edits/voids,
+participants and walk-ups, setup, CSV import/exports, issues); the leaderboard and big screen stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
 setup is in [desktop/README.md](desktop/README.md).
 
 ## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)

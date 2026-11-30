@@ -131,6 +131,19 @@ public sealed class SupabaseClient
         }
     }
 
+    public Task<List<T>> PostAsync<T>(string pathAndQuery, object body, string prefer = "return=representation", CancellationToken ct = default)
+        => SendJsonAsync<List<T>>(HttpMethod.Post, "/rest/v1/" + pathAndQuery, body, prefer, ct);
+
+    public Task<List<T>> PatchAsync<T>(string pathAndQuery, object body, CancellationToken ct = default)
+        => SendJsonAsync<List<T>>(HttpMethod.Patch, "/rest/v1/" + pathAndQuery, body, "return=representation", ct);
+
+    public async Task DeleteAsync(string pathAndQuery, CancellationToken ct = default)
+        => await SendJsonAsync<JsonNode?>(HttpMethod.Delete, "/rest/v1/" + pathAndQuery, null, "return=minimal", ct);
+
+    /// <summary>Insert rows; existing ids are left untouched (same as the web's upsert ignoreDuplicates).</summary>
+    public async Task InsertIgnoreDuplicatesAsync(string table, object rows, CancellationToken ct = default)
+        => await SendJsonAsync<JsonNode?>(HttpMethod.Post, $"/rest/v1/{table}?on_conflict=id", rows, "resolution=ignore-duplicates,return=minimal", ct);
+
     public Task<JsonNode?> RpcAsync(string fn, object args, CancellationToken ct = default)
         => SendJsonAsync<JsonNode?>(HttpMethod.Post, "/rest/v1/rpc/" + fn, args, null, ct);
 

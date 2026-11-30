@@ -14,6 +14,11 @@
         </StackPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <TextBlock x:Name="UserText" Foreground="#cbd5e1" Margin="8,0" VerticalAlignment="Center" />
+          <ComboBox x:Name="ModeBox" Margin="4,0" VerticalAlignment="Center" MinWidth="130" IsVisible="False">
+            <ComboBoxItem Content="Normal mode" Tag="normal" />
+            <ComboBoxItem Content="Admin mode" Tag="admin" />
+          </ComboBox>
+          <Button x:Name="ReportButton" Content="⚑ Report an issue" Margin="4,0" Background="#1e3a8a" Foreground="White" />
           <Button x:Name="SettingsButton" Content="Settings" Margin="4,0" Background="#1e3a8a" Foreground="White" />
           <Button x:Name="SignOutButton" Content="Sign out" Margin="4,0" Background="#1e3a8a" Foreground="White" />
         </StackPanel>
@@ -24,20 +29,8 @@
       <WrapPanel Orientation="Horizontal">
           <Border x:Name="NetChip" Classes="chip" Background="#dcfce7"><TextBlock x:Name="NetText" Text="Online" /></Border>
           <Button x:Name="QueueChip" IsVisible="False" Margin="4,0" Background="#fef3c7" Padding="8,3" />
-          <Button x:Name="FailedChip" IsVisible="False" Margin="4,0" Background="#fee2e2" Padding="8,3">
-            <Button.Flyout>
-              <Flyout>
-                <StackPanel Width="420" Spacing="8">
-                  <TextBlock FontWeight="Bold" Text="Weigh-ins the server rejected" />
-                  <TextBlock x:Name="FailedText" TextWrapping="Wrap" />
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="RetryFailedButton" Content="Try again" />
-                    <Button x:Name="DiscardFailedButton" Content="Discard…" />
-                  </StackPanel>
-                </StackPanel>
-              </Flyout>
-            </Button.Flyout>
-          </Button>
+          <Button x:Name="FailedChip" IsVisible="False" Margin="4,0" Background="#fee2e2" Padding="8,3" />
+          <Border x:Name="AdminChip" Classes="chip" Background="#fde68a" IsVisible="False"><TextBlock x:Name="AdminText" Text="Admin mode" /></Border>
           <Border x:Name="PrinterChip" Classes="chip" Background="#e2e8f0"><TextBlock x:Name="PrinterText" Text="Checking printer…" /></Border>
       </WrapPanel>
     </Border>
@@ -50,7 +43,9 @@
     </Border>
 
     <!-- main -->
-    <Grid Grid.Row="3" ColumnDefinitions="*,400" x:Name="MainArea">
+    <TabControl Grid.Row="3" x:Name="MainArea" Padding="0">
+     <TabItem Header="Weigh-in" x:Name="WeighTab">
+    <Grid ColumnDefinitions="*,420">
       <ScrollViewer Grid.Column="0">
         <StackPanel Margin="20" Spacing="12" MaxWidth="720" HorizontalAlignment="Left">
           <TextBlock Text="Angler (badge number or name)" FontWeight="SemiBold" />
@@ -95,7 +90,14 @@
           <Border Grid.Row="1" Background="White" BorderBrush="#cbd5e1" BorderThickness="1" Margin="0,6" HorizontalAlignment="Center">
             <Image x:Name="TicketPreview" Width="220" Height="302" RenderOptions.BitmapInterpolationMode="HighQuality" />
           </Border>
-          <TextBlock Grid.Row="2" Text="Recent tickets (newest first)" FontWeight="SemiBold" Margin="0,8,0,4" />
+          <StackPanel Grid.Row="2" Spacing="4" Margin="0,8,0,4">
+            <DockPanel>
+              <TextBlock x:Name="TicketCount" DockPanel.Dock="Right" FontSize="12" Foreground="#475569" VerticalAlignment="Center" />
+              <TextBlock Text="Tickets" FontWeight="SemiBold" />
+            </DockPanel>
+            <TextBox x:Name="TicketSearch" Watermark="Search: #12, badge 42, code, name, species…" />
+            <CheckBox x:Name="ShowVoided" Content="Show voided" />
+          </StackPanel>
           <ListBox Grid.Row="3" x:Name="RecentList">
             <ListBox.ItemTemplate>
               <DataTemplate>
@@ -109,13 +111,29 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-            <Button x:Name="ReprintButton" Content="Reprint selected" IsEnabled="False" />
-            <Button x:Name="RefreshButton" Content="Refresh" />
-          </StackPanel>
+          <WrapPanel Grid.Row="4" Orientation="Horizontal" Margin="0,8,0,0">
+            <Button x:Name="OpenTicketButton" Content="Open / edit" IsEnabled="False" Margin="0,0,8,4" />
+            <Button x:Name="ReprintButton" Content="Reprint selected" IsEnabled="False" Margin="0,0,8,4" />
+            <Button x:Name="MoreButton" Content="Show more" IsVisible="False" Margin="0,0,8,4" />
+            <Button x:Name="RefreshButton" Content="Refresh" Margin="0,0,8,4" />
+          </WrapPanel>
         </Grid>
       </Border>
     </Grid>
+     </TabItem>
+     <TabItem Header="Participants" x:Name="ParticipantsTab" />
+     <TabItem Header="Setup" x:Name="SetupTab" />
+     <TabItem x:Name="IssuesTab">
+       <TabItem.Header>
+         <StackPanel Orientation="Horizontal" Spacing="6">
+           <TextBlock Text="Issues" VerticalAlignment="Center" />
+           <Border x:Name="IssuesBadge" Background="#dc2626" CornerRadius="8" Padding="6,0" IsVisible="False" VerticalAlignment="Center">
+             <TextBlock x:Name="IssuesBadgeText" Foreground="White" FontSize="12" />
+           </Border>
+         </StackPanel>
+       </TabItem.Header>
+     </TabItem>
+    </TabControl>
 
     <!-- sign in overlay -->
     <Border Grid.Row="3" x:Name="SignInPanel" Background="#f8fafc" IsVisible="False">
