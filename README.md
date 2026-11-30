@@ -233,6 +233,14 @@ Edits work offline like weigh-ins and sync later; leaderboards update on their o
 - Every edit, void and restore is logged with who (email) and when, showing old → new values (the ticket's
   "Change history"). The weigh-in CSV export includes ticket number, code, note and last-changed time.
 
+## Windows weigh-in app (alpha, optional)
+
+Weigh-in laptops can run the **Windows weigh-in app** instead of the website's Weigh-in tab. It uses the same
+Supabase database and staff sign-in, saves weigh-ins on the laptop when the Wi-Fi drops, and prints straight to a
+Brother QL-800 / QL-1060N (or any Windows printer) without the print helper. The leaderboard, big screen,
+registration and admin stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
+setup is in [desktop/README.md](desktop/README.md).
+
 ## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)
 
 On the Weigh-in screen, **Species** is a two-column grid of large buttons (not a drop-down). Exactly one species

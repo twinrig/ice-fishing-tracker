@@ -1,0 +1,124 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace IceFishWeighIn.Core;
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        WriteIndented = false,
+        NumberHandling = JsonNumberHandling.AllowReadingFromString,
+    };
+    public static readonly JsonSerializerOptions Indented = new(Options) { WriteIndented = true };
+}
+
+public sealed class Tournament
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public int Year { get; set; }
+    public string? Status { get; set; }
+    public override string ToString() => $"{Name} ({Year}){(Status == "active" ? " • live" : "")}";
+}
+
+public sealed class Species
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public int SortOrder { get; set; }
+}
+
+public sealed class Participant
+{
+    public Guid Id { get; set; }
+    public Guid TournamentId { get; set; }
+    public string? ParticipantCode { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string? AgeGroup { get; set; }
+    public int? Age { get; set; }
+}
+
+/// <summary>A weigh-in. Id is generated on this laptop (so uploads are idempotent); TicketNo is assigned by the server.</summary>
+public sealed class Catch
+{
+    public Guid Id { get; set; }
+    public Guid TournamentId { get; set; }
+    public Guid ParticipantId { get; set; }
+    public Guid SpeciesId { get; set; }
+    public decimal WeightLbs { get; set; }
+    public string? Station { get; set; }
+    public DateTimeOffset WeighedAt { get; set; }
+    public string Source { get; set; } = "station";
+    public string Status { get; set; } = "active";
+    public int? TicketNo { get; set; }
+    public string? VoidReason { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset? CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+
+    [JsonIgnore] public bool Pending { get; set; }
+    [JsonIgnore] public bool Failed { get; set; }
+
+    /// <summary>The row sent to Supabase on insert (same columns the web app sends).</summary>
+    public object ToInsertRow() => new
+    {
+        id = Id, tournament_id = TournamentId, participant_id = ParticipantId, species_id = SpeciesId,
+        weight_lbs = WeightLbs, station = Station, weighed_at = WeighedAt.UtcDateTime.ToString("o"),
+        source = "station", status = "active",
+    };
+}
+
+public sealed class StaffRole
+{
+    public string Role { get; set; } = "";
+    public string? DisplayName { get; set; }
+}
+
+public static class Codes
+{
+    /// <summary>Same as the web's normCode(): "42" + year 2026 → "2026_00042"; "2026_42" → "2026_00042".</summary>
+    public static string? NormalizeParticipantCode(int? year, string? raw)
+    {
+        var r = (raw ?? "").Trim();
+        string? y = year?.ToString();
+        if (r.Contains('_'))
+        {
+            var parts = r.Split('_', 2);
+            y = parts[0];
+            r = parts.Length > 1 ? parts[1] : "";
+        }
+        r = new string(r.Where(char.IsAsciiDigit).ToArray());
+        if (string.IsNullOrEmpty(y) || r.Length == 0 || r.TrimStart('0').Length == 0) return null;
+        y = new string(y.Where(char.IsAsciiDigit).ToArray());
+        if (y.Length == 0) return null;
+        return $"{y}_{r.PadLeft(5, '0')}";
+    }
+
+    /// <summary>Same as the web's ticketCode(): first 8 hex digits of the weigh-in id, upper case.</summary>
+    public static string TicketCode(Guid id) => id.ToString("N")[..8].ToUpperInvariant();
+
+    public static string TicketLabel(Catch c) => c.TicketNo is int n ? $"#{n}" : "# pending";
+
+    public static string FormatLbs(decimal lbs) => $"{lbs:0.00} lbs";
+}
+
+public static class CentralTime
+{
+    static readonly TimeZoneInfo Zone = Find();
+    static TimeZoneInfo Find()
+    {
+        foreach (var id in new[] { "America/Chicago", "Central Standard Time" })
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { }
+        return TimeZoneInfo.Local;
+    }
+    public static DateTime ToCentral(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, Zone).DateTime;
+    public static string Abbrev(DateTimeOffset t) => Zone.IsDaylightSavingTime(t) ? "CDT" : "CST";
+    /// <summary>e.g. "Nov 30, 2026 4:46 AM CST"</summary>
+    public static string Format(DateTimeOffset t) =>
+        ToCentral(t).ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " " + Abbrev(t);
+    public static string FormatTime(DateTimeOffset t) =>
+        ToCentral(t).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+}

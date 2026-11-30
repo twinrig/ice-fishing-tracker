@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="IceFishWeighIn.SettingsWindow"
+        Title="Weigh-in settings" Width="620" SizeToContent="Height" CanResize="False"
+        Icon="avares://IceFishWeighIn/Assets/icon.png" WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="20" Spacing="8">
+    <TextBlock Text="Station name (printed on tickets)" FontWeight="SemiBold" />
+    <TextBox x:Name="StationInput" MaxLength="40" Watermark="e.g. A" />
+
+    <TextBlock Text="Printing" FontWeight="SemiBold" Margin="0,8,0,0" />
+    <ComboBox x:Name="ModeBox" HorizontalAlignment="Stretch">
+      <ComboBoxItem Content="Direct – Brother QL-800 / QL-1060N (fastest)" Tag="Direct" />
+      <ComboBoxItem Content="Windows printer driver (e.g. MFC-J5010DW inkjet)" Tag="Windows" />
+      <ComboBoxItem Content="Off – don't print" Tag="Off" />
+    </ComboBox>
+
+    <TextBlock Text="Windows printer name (exactly as in Settings → Printers &amp; scanners)" />
+    <AutoCompleteBox x:Name="PrinterInput" FilterMode="Contains" MinimumPrefixLength="0" />
+
+    <StackPanel x:Name="DirectPanel" Spacing="8">
+      <TextBlock Text="Connection: usb (through the Windows queue named above) or tcp://IP:9100 for a networked QL-1060N" TextWrapping="Wrap" />
+      <TextBox x:Name="TargetInput" Watermark="usb  or  tcp://192.168.1.115:9100" />
+      <TextBlock Text="Model (roll is always 62 mm continuous DK-22205)" />
+      <ComboBox x:Name="ModelBox" HorizontalAlignment="Stretch">
+        <ComboBoxItem Content="QL-800 (also QL-810W / 810Wc / 820NWB)" Tag="QL-800" />
+        <ComboBoxItem Content="QL-1060N" Tag="QL-1060N" />
+      </ComboBox>
+    </StackPanel>
+
+    <StackPanel x:Name="PaperPanel" Spacing="8">
+      <TextBlock Text="Paper" />
+      <ComboBox x:Name="PaperBox" HorizontalAlignment="Stretch">
+        <ComboBoxItem Content="Letter – ticket at actual size, top-left of the page (inkjet)" Tag="letter" />
+        <ComboBoxItem Content="Label – 62 x 85 mm page (QL through its Windows driver)" Tag="label" />
+      </ComboBox>
+    </StackPanel>
+
+    <CheckBox x:Name="AutoPrintBox" Content="Print a ticket automatically after each weigh-in" />
+    <CheckBox x:Name="UpdatesBox" Content="Tell me when a newer version of this app is available" />
+
+    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+      <Button x:Name="TestButton" Content="Test print" />
+      <TextBlock x:Name="TestText" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
+    </StackPanel>
+
+    <TextBlock x:Name="DataDirText" FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">
+      <Button x:Name="CancelButton" Content="Cancel" />
+      <Button x:Name="SaveButton" Classes="primary" Content="Save" />
+    </StackPanel>
+  </StackPanel>
+</Window>

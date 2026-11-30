@@ -1,0 +1,185 @@
+using SkiaSharp;
+
+namespace IceFishWeighIn.Core.Printing;
+
+/// <summary>What goes on a weigh ticket.</summary>
+public sealed record TicketData
+{
+    public string EventName { get; init; } = "Ice Fish Fest";
+    public int? TicketNo { get; init; }
+    public string Code { get; init; } = "";
+    public string AnglerName { get; init; } = "";
+    public string? Badge { get; init; }
+    public string? AgeGroup { get; init; }
+    public string Species { get; init; } = "";
+    public decimal WeightLbs { get; init; }
+    public DateTimeOffset WeighedAt { get; init; }
+    public string? Station { get; init; }
+    public string? Weigher { get; init; }
+    public bool Voided { get; init; }
+    public bool Reprint { get; init; }
+    public bool Test { get; init; }
+    public bool Pending { get; init; }
+
+    public static TicketData From(Catch c, Participant? p, Species? s, Tournament? t, string? weigher, bool reprint) => new()
+    {
+        EventName = t?.Name ?? "Ice Fish Fest",
+        TicketNo = c.TicketNo,
+        Code = Codes.TicketCode(c.Id),
+        AnglerName = p?.DisplayName ?? "?",
+        Badge = p?.ParticipantCode,
+        AgeGroup = p?.AgeGroup,
+        Species = s?.Name ?? "",
+        WeightLbs = c.WeightLbs,
+        WeighedAt = c.WeighedAt,
+        Station = c.Station,
+        Weigher = weigher,
+        Voided = c.Status == "voided",
+        Reprint = reprint,
+        Pending = c.TicketNo == null,
+    };
+
+    public static TicketData TestTicket(string? station) => new()
+    {
+        EventName = "Ice Fish Fest", TicketNo = 0, Code = "00000000", AnglerName = "TEST PRINT", Badge = "0000_00000",
+        Species = "TEST", WeightLbs = 0, WeighedAt = DateTimeOffset.Now, Station = station ?? "Test", Test = true,
+    };
+}
+
+/// <summary>Draws the 62 x 85 mm weigh ticket at 300 dpi (732 x 1004 px), black on white — the same
+/// layout as the web app's weighTicketPng(). The raster path crops the 18-dot unprintable edges.</summary>
+public static class TicketRenderer
+{
+    public const int Width = QlRaster.TapeWidthDots;   // 732
+    public const int Height = QlRaster.TicketHeightDots; // 1004
+    static float Px(double mm) => (float)(mm * 300 / 25.4);
+
+    static readonly Lazy<SKBitmap?> Logo = new(() =>
+    {
+        try
+        {
+            using var s = typeof(TicketRenderer).Assembly.GetManifestResourceStream("ticket-logo.jpg");
+            return s == null ? null : SKBitmap.Decode(s);
+        }
+        catch { return null; }
+    });
+
+    static SKTypeface Face(bool bold, bool mono = false)
+    {
+        var style = bold ? SKFontStyle.Bold : SKFontStyle.Normal;
+        foreach (var fam in mono ? new[] { "Courier New", "Liberation Mono", "DejaVu Sans Mono" } : new[] { "Arial", "Helvetica", "Liberation Sans", "DejaVu Sans" })
+        {
+            var tf = SKTypeface.FromFamilyName(fam, style);
+            if (tf != null && string.Equals(tf.FamilyName, fam, StringComparison.OrdinalIgnoreCase)) return tf;
+        }
+        return SKTypeface.FromFamilyName(null, style) ?? SKTypeface.Default;
+    }
+
+    public static SKBitmap Render(TicketData d)
+    {
+        var bmp = new SKBitmap(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var c = new SKCanvas(bmp);
+        c.Clear(SKColors.White);
+        float cx = Px(31), maxW = Px(58), left = Px(2);
+        float y = Px(2);
+
+        void Text(string s, bool bold, double pt, float baseline, bool mono = false, bool upper = false)
+        {
+            if (upper) s = s.ToUpperInvariant();
+            using var paint = new SKPaint
+            {
+                Color = SKColors.Black, IsAntialias = true, Typeface = Face(bold, mono),
+                TextSize = (float)(pt * 300 / 72), TextAlign = SKTextAlign.Center,
+            };
+            var w = paint.MeasureText(s);
+            if (w > maxW) paint.TextSize *= maxW / w; // shrink to fit, like canvas fillText(maxWidth)
+            c.DrawText(s, cx, baseline, paint);
+        }
+
+        List<string> Wrap(string s, bool bold, double pt)
+        {
+            using var paint = new SKPaint { Typeface = Face(bold), TextSize = (float)(pt * 300 / 72) };
+            var lines = new List<string>(); var line = "";
+            foreach (var word in s.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trial = line.Length == 0 ? word : line + " " + word;
+                if (line.Length == 0 || paint.MeasureText(trial) <= maxW) line = trial;
+                else { lines.Add(line); line = word; }
+            }
+            if (line.Length > 0) lines.Add(line);
+            return lines.Count > 0 ? lines : [""];
+        }
+
+        if (Logo.Value is { } logo)
+        {
+            using var lp = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true };
+            c.DrawBitmap(logo, SKRect.Create(Px((62 - 34) / 2.0), y, Px(34), Px(17)), lp);
+            y += Px(18);
+        }
+        Text(d.EventName, true, 9, y + Px(3));
+        y += Px(6);
+        Text(d.Test ? "TEST PRINT" : "WEIGH TICKET" + (d.Reprint ? " – REPRINT" : ""), true, 8, y + Px(3));
+        y += Px(6);
+        var no = d.TicketNo is int n && !d.Test ? $"Ticket #{n}" : d.Test ? "Ticket" : "Ticket # pending";
+        Text($"{no}  {d.Code}", true, 10, y + Px(3));
+        y += Px(8);
+        var nameLines = Wrap(d.AnglerName, true, 15);
+        for (int i = 0; i < nameLines.Count; i++) Text(nameLines[i], true, 15, y + Px(4) + i * Px(6));
+        y += Px(5) + nameLines.Count * Px(6);
+        Text("Badge " + (d.Badge ?? "pending") + (string.IsNullOrEmpty(d.AgeGroup) ? "" : " • " + d.AgeGroup), false, 9, y, mono: true);
+        y += Px(7);
+        Text(d.Species, true, 13, y, upper: true);
+        y += Px(9);
+        Text(Codes.FormatLbs(d.WeightLbs), true, 26, y);
+        y += Px(8);
+        Text(CentralTime.Format(d.WeighedAt), false, 9, y);
+        y += Px(5);
+        var by = string.Join(" • ", new[] { string.IsNullOrWhiteSpace(d.Station) ? null : "Station " + d.Station,
+            string.IsNullOrWhiteSpace(d.Weigher) ? null : "Weighed by " + d.Weigher }.Where(x => x != null));
+        if (by.Length > 0) { Text(by, false, 8, y); y += Px(5); }
+        if (d.Voided)
+        {
+            using var box = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
+            c.DrawRect(left, y, maxW, Px(8), box);
+            Text("VOIDED – does not count", true, 11, y + Px(5.5));
+        }
+        return bmp;
+    }
+
+    public static byte[] RenderPng(TicketData d)
+    {
+        using var bmp = Render(d);
+        using var img = SKImage.FromBitmap(bmp);
+        using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    /// <summary>1-bit rows for the QL raster: crops the 732-dot tape to the 696 printable dots.</summary>
+    public static List<bool[]> ToPrintableRows(SKBitmap bmp)
+    {
+        var rows = new List<bool[]>(bmp.Height);
+        int w = bmp.Width;
+        for (int y = 0; y < bmp.Height; y++)
+        {
+            var row = new bool[QlRaster.PrintableDots];
+            for (int x = 0; x < QlRaster.PrintableDots; x++)
+            {
+                int sx = w == QlRaster.PrintableDots ? x : Math.Min(w - 1, (x + QlRaster.UnprintableSide) * w / QlRaster.TapeWidthDots);
+                row[x] = IsBlack(bmp.GetPixel(sx, y));
+            }
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    /// <summary>Same threshold as the Go helper (16-bit premultiplied Rec.601 luma below 0x8000; mostly
+    /// transparent pixels are paper), computed the same way so both produce identical bytes.</summary>
+    public static bool IsBlack(SKColor c)
+    {
+        uint a = c.Alpha * 257u;
+        if (a < 0x4000) return false;
+        uint r = c.Red * 257u * a / 0xFFFF, g = c.Green * 257u * a / 0xFFFF, b = c.Blue * 257u * a / 0xFFFF;
+        uint y = (r * 299 + g * 587 + b * 114) / 1000;
+        return y < 0x8000;
+    }
+}

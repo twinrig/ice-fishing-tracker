@@ -1,0 +1,101 @@
+using System.Net.Sockets;
+
+namespace IceFishWeighIn.Core.Printing;
+
+public sealed record PrinterStatus(bool Ready, string Text);
+
+/// <summary>Sends one ticket to the configured printer. Exactly one attempt per call — never retries
+/// or falls back to another path on its own, so a ticket can't come out twice.</summary>
+public sealed class TicketPrinter(Func<StationSettings> settings)
+{
+    public async Task PrintAsync(TicketData ticket, CancellationToken ct = default)
+    {
+        var s = settings();
+        switch (s.PrintMode)
+        {
+            case PrintMode.Off:
+                throw new PrintException("Printing is off (Settings).", sent: false);
+            case PrintMode.Direct:
+            {
+                QlModel model;
+                DirectTarget target;
+                try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
+                catch (Exception e) { throw new PrintException(e.Message, sent: false); }
+                var job = await Task.Run(() => BuildJob(model, ticket), ct);
+                if (target.IsTcp) await SendTcpAsync(target, job, ct);
+                else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
+                break;
+            }
+            default:
+            {
+                var png = await Task.Run(() => TicketRenderer.RenderPng(ticket), ct);
+                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper), ct);
+                break;
+            }
+        }
+    }
+
+    public static byte[] BuildJob(QlModel model, TicketData ticket)
+    {
+        using var bmp = TicketRenderer.Render(ticket);
+        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp));
+    }
+
+    public static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default)
+    {
+        using var client = new TcpClient();
+        using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            connectCts.CancelAfter(TimeSpan.FromSeconds(5));
+            try { await client.ConnectAsync(t.Host, t.Port, connectCts.Token); }
+            catch (Exception e) { throw new PrintException($"Can't reach the printer at {t}: {e.Message}", sent: false, e); }
+        }
+        try
+        {
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            writeCts.CancelAfter(TimeSpan.FromSeconds(30));
+            var stream = client.GetStream();
+            await stream.WriteAsync(job, writeCts.Token);
+            await stream.FlushAsync(writeCts.Token);
+            client.Client.Shutdown(SocketShutdown.Send);
+        }
+        catch (Exception e) { throw new PrintException($"Printer at {t} stopped mid-ticket: {e.Message}", sent: true, e); }
+    }
+
+    public async Task<PrinterStatus> CheckAsync()
+    {
+        var s = settings();
+        try
+        {
+            switch (s.PrintMode)
+            {
+                case PrintMode.Off: return new(false, "Printing off");
+                case PrintMode.Direct:
+                {
+                    var model = QlRaster.ResolveModel(s.DirectModel);
+                    var t = DirectTarget.Parse(s.DirectTarget);
+                    if (t.IsTcp)
+                    {
+                        using var c = new TcpClient();
+                        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
+                        try { await c.ConnectAsync(t.Host, t.Port, cts.Token); }
+                        catch { return new(false, $"{model.Name} not reachable at {t.Host}"); }
+                        return new(true, $"{model.Name} (direct, {t.Host}) ready");
+                    }
+                    if (!OperatingSystem.IsWindows()) return new(false, "USB printing needs Windows");
+                    return DriverPrinter.Exists(s.Printer) ? new(true, $"{model.Name} (direct, USB) ready") : new(false, $"Printer not found: {s.Printer}");
+                }
+                default:
+                    if (!OperatingSystem.IsWindows()) return new(false, "Windows printing needs Windows");
+                    return DriverPrinter.Exists(s.Printer) ? new(true, $"{ShortName(s.Printer)} ready") : new(false, $"Printer not found: {s.Printer}");
+            }
+        }
+        catch (Exception e) { return new(false, e.Message); }
+    }
+
+    public static string ShortName(string s)
+    {
+        var n = System.Text.RegularExpressions.Regex.Replace(s ?? "", @"^Brother\s+|\s+Printer$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Trim();
+        return n.Length > 0 ? n : s ?? "printer";
+    }
+}

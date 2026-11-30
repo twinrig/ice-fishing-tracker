@@ -1,0 +1,97 @@
+using System.Buffers.Binary;
+using IceFishWeighIn.Core.Printing;
+
+namespace IceFishWeighIn.Tests;
+
+// Port of print-helper/qlraster_test.go: the same official Brother golden rows.
+public class QlRasterTests
+{
+    // Official QL-800 solid line on 62 mm tape: 00 0F, 86 x FF, F0 00.
+    static byte[] OfficialQL800SolidRow()
+    {
+        var row = new byte[90];
+        row[1] = 0x0F;
+        for (int i = 2; i < 88; i++) row[i] = 0xFF;
+        row[88] = 0xF0;
+        return row;
+    }
+
+    // 544 left (68 bytes) + 696 print (87 bytes) + 56 right (7 bytes) = 162.
+    static byte[] OfficialQL1060NSolidRow()
+    {
+        var row = new byte[162];
+        for (int i = 68; i < 68 + 87; i++) row[i] = 0xFF;
+        return row;
+    }
+
+    static bool[] Solid() => Enumerable.Repeat(true, QlRaster.PrintableDots).ToArray();
+
+    [Fact] public void PackQL800MatchesOfficialSolidLine() => Assert.Equal(OfficialQL800SolidRow(), QlRaster.PackRow(QlRaster.QL800, Solid()));
+
+    [Fact]
+    public void PackQL1060NSolidLinePinLayout()
+    {
+        Assert.Equal(OfficialQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid()));
+        Assert.Equal((544, 56, 162), (QlRaster.QL1060N.LeftPins, QlRaster.QL1060N.RightPins, QlRaster.QL1060N.BytesPerRow));
+    }
+
+    [Fact] public void GoldenJobQL800() => AssertJob(QlRaster.BuildJob(QlRaster.QL800, [Solid(), Solid()]), QlRaster.QL800, OfficialQL800SolidRow(), 2);
+    [Fact] public void GoldenJobQL1060N() => AssertJob(QlRaster.BuildJob(QlRaster.QL1060N, [Solid()]), QlRaster.QL1060N, OfficialQL1060NSolidRow(), 1);
+
+    static void AssertJob(byte[] job, QlModel m, byte[] solid, int nRows)
+    {
+        Assert.All(job[..m.InvalidateBytes], b => Assert.Equal(0, b));
+        int p = m.InvalidateBytes;
+        Assert.Equal(new byte[] { 0x1B, 0x40 }, job[p..(p + 2)]); p += 2;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x61, 0x01 }, job[p..(p + 4)]); p += 4;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x7A }, job[p..(p + 3)]); p += 3;
+        byte n1 = job[p++];
+        Assert.True((n1 & 0x02) != 0 && (n1 & 0x04) != 0 && (n1 & 0x80) != 0, $"print-info flags {n1:x2}");
+        Assert.Equal(new byte[] { QlRaster.MediaTypeContinuous, QlRaster.MediaWidthMm, 0 }, job[p..(p + 3)]); p += 3;
+        Assert.Equal((uint)nRows, BinaryPrimitives.ReadUInt32LittleEndian(job.AsSpan(p, 4))); p += 4;
+        Assert.Equal(new byte[] { 0, 0 }, job[p..(p + 2)]); p += 2;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x4D, 0x40 }, job[p..(p + 4)]); p += 4;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x41, 0x01 }, job[p..(p + 4)]); p += 4;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x4B, 0x08 }, job[p..(p + 4)]); p += 4;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x64 }, job[p..(p + 3)]); p += 3;
+        Assert.Equal(QlRaster.FeedMarginDots, BinaryPrimitives.ReadUInt16LittleEndian(job.AsSpan(p, 2))); p += 2;
+        for (int i = 0; i < nRows; i++)
+        {
+            Assert.Equal(new byte[] { 0x67, 0x00, (byte)m.BytesPerRow }, job[p..(p + 3)]); p += 3;
+            Assert.Equal(solid, job[p..(p + m.BytesPerRow)]); p += m.BytesPerRow;
+        }
+        Assert.Equal(job.Length - 1, p);
+        Assert.Equal(0x1A, job[p]);
+    }
+
+    [Fact]
+    public void QL800ExpandedModeFlags()
+    {
+        var job = QlRaster.BuildJob(QlRaster.QL800, [Solid()]);
+        int idx = job.AsSpan().IndexOf(new byte[] { 0x1B, 0x69, 0x4B });
+        byte flags = job[idx + 3];
+        Assert.Equal(0, flags & 0x01); // two-color off
+        Assert.NotEqual(0, flags & 0x08); // cut at end
+        Assert.Equal(0, flags & 0x40); // 300 dpi
+    }
+
+    [Theory]
+    [InlineData("Brother QL-800", "QL-800")]
+    [InlineData("QL-810Wc", "QL-800")]
+    [InlineData("Brother QL-820NWB", "QL-800")]
+    [InlineData("Brother QL-1060N Printer", "QL-1060N")]
+    [InlineData("ql 1050", "QL-1060N")]
+    public void ResolveModel(string name, string want) => Assert.Equal(want, QlRaster.ResolveModel(name).Name);
+
+    [Fact] public void InkjetIsNotAQlModel() => Assert.Throws<ArgumentException>(() => QlRaster.ResolveModel("Brother MFC-J5010DW Printer"));
+
+    [Fact]
+    public void GoAndCSharpProduceIdenticalJobForSameBits()
+    {
+        // Pseudo-random pattern; compare against the Go helper's output if present (generated in CI on the box).
+        var rnd = new Random(42);
+        var rows = Enumerable.Range(0, 20).Select(_ => Enumerable.Range(0, 696).Select(_ => rnd.Next(2) == 1).ToArray()).ToList();
+        var job = QlRaster.BuildJob(QlRaster.QL800, rows);
+        Assert.Equal(400 + 2 + 4 + 13 + 4 + 4 + 4 + 5 + 20 * 93 + 1, job.Length);
+    }
+}

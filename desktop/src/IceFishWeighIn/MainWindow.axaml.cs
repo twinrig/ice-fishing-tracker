@@ -1,0 +1,323 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using IceFishWeighIn.Core;
+using IceFishWeighIn.Core.Printing;
+
+namespace IceFishWeighIn;
+
+public sealed record RecentItem(Catch Catch, string Line1, string Line2, IBrush Line2Brush, string Weight);
+
+public partial class MainWindow : Window
+{
+    readonly WeighInService _svc;
+    Participant? _angler;
+    Guid? _speciesId;
+    Catch? _lastCatch;          // shown in the preview; Reprint uses it
+    Catch? _printProblemCatch;  // a ticket whose print needs a manual decision
+    bool _busy, _suppressTournamentChange, _confirmDiscard;
+    readonly DispatcherTimer _syncTimer, _refreshTimer, _printerTimer;
+    (Version version, string url)? _update;
+
+    public MainWindow() : this(new WeighInService()) { }
+
+    public MainWindow(WeighInService svc)
+    {
+        _svc = svc;
+        InitializeComponent();
+        _svc.Changed += () => Dispatcher.UIThread.Post(Render);
+
+        SignInButton.Click += async (_, _) => await SignIn();
+        PasswordInput.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await SignIn(); };
+        SignOutButton.Click += async (_, _) => await SignOut();
+        SettingsButton.Click += async (_, _) => await OpenSettings();
+        FindButton.Click += (_, _) => FindAngler();
+        AnglerInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) FindAngler(); };
+        AnglerResults.SelectionChanged += (_, _) => { if (AnglerResults.SelectedItem is ListBoxItem { Tag: Participant p }) SelectAngler(p); };
+        CancelAnglerButton.Click += (_, _) => ClearAngler(focus: true);
+        WeightInput.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await Save(); };
+        SaveButton.Click += async (_, _) => await Save();
+        PrintAgainButton.Click += async (_, _) => { if (_printProblemCatch is { } c) await Print(c, manual: true); };
+        ReprintButton.Click += async (_, _) => { if (RecentList.SelectedItem is RecentItem r) await Print(r.Catch, manual: true); };
+        RecentList.SelectionChanged += (_, _) => { ReprintButton.IsEnabled = RecentList.SelectedItem is RecentItem; if (RecentList.SelectedItem is RecentItem r) ShowPreview(r.Catch); };
+        RefreshButton.Click += async (_, _) => { await _svc.FlushAsync(); await _svc.RefreshAsync(); await CheckPrinter(); };
+        TournamentBox.SelectionChanged += async (_, _) =>
+        {
+            if (_suppressTournamentChange || TournamentBox.SelectedItem is not Tournament t || t.Id == _svc.TournamentId) return;
+            ClearAngler(focus: false);
+            await _svc.SelectTournamentAsync(t.Id);
+        };
+        QueueChip.Click += async (_, _) => await _svc.FlushAsync();
+        RetryFailedButton.Click += async (_, _) => { FailedChip.Flyout?.Hide(); await _svc.RetryFailedAsync(); };
+        DiscardFailedButton.Click += (_, _) =>
+        {
+            if (!_confirmDiscard) { _confirmDiscard = true; DiscardFailedButton.Content = "Click again to discard (they won't be saved)"; return; }
+            _confirmDiscard = false; DiscardFailedButton.Content = "Discard…";
+            FailedChip.Flyout?.Hide(); _svc.DiscardFailed();
+        };
+        BannerButton.Click += (_, _) => { if (_update is { } u) OpenUrl(u.url); };
+
+        _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _syncTimer.Tick += async (_, _) => { if (_svc.Queue.Count > 0) await _svc.FlushAsync(); };
+        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        _refreshTimer.Tick += async (_, _) => await _svc.RefreshAsync();
+        _printerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+        _printerTimer.Tick += async (_, _) => await CheckPrinter();
+
+        Opened += async (_, _) => await Start();
+        Closing += (_, e) =>
+        {
+            if (_svc.Queue.Count > 0)
+                Log.Write($"Closing with {_svc.Queue.Count} weigh-ins waiting; they stay in queue.json and upload next time.");
+        };
+    }
+
+    async Task Start()
+    {
+        Render();
+        try { await _svc.StartAsync(); }
+        catch (Exception e) { Log.Write("Start: " + e); }
+        Render();
+        _syncTimer.Start(); _refreshTimer.Start(); _printerTimer.Start();
+        await CheckPrinter();
+        if (_svc.Queue.Count > 0) _ = _svc.FlushAsync();
+        if (_svc.Settings.CheckForUpdates)
+        {
+            _update = await UpdateChecker.CheckAsync();
+            Render();
+        }
+        FocusStart();
+    }
+
+    void FocusStart() { if (_svc.NeedsSignIn) EmailInput.Focus(); else AnglerInput.Focus(); }
+
+    // ------------------------------------------------------------------ rendering
+    void Render()
+    {
+        var signedIn = !_svc.NeedsSignIn && _svc.Profile != null;
+        SignInPanel.IsVisible = !signedIn;
+        MainArea.IsVisible = signedIn;
+        SignOutButton.IsVisible = SettingsButton.IsVisible = TournamentBox.IsVisible = signedIn;
+        UserText.Text = signedIn ? _svc.Weigher : "";
+        StationText.Text = string.IsNullOrWhiteSpace(_svc.Settings.Station) ? "" : "Station " + _svc.Settings.Station;
+
+        // tournaments
+        var list = _svc.Profile?.Tournaments ?? [];
+        _suppressTournamentChange = true;
+        if (!ReferenceEquals(TournamentBox.ItemsSource, list)) TournamentBox.ItemsSource = list;
+        TournamentBox.SelectedItem = list.FirstOrDefault(t => t.Id == _svc.TournamentId);
+        _suppressTournamentChange = false;
+
+        // connection + queue
+        var q = _svc.Queue.Count;
+        NetChip.Background = new SolidColorBrush(Color.Parse(_svc.Online ? "#dcfce7" : "#fee2e2"));
+        NetText.Text = _svc.Online ? "● Online" : "● Offline – weigh-ins are saved on this laptop";
+        QueueChip.IsVisible = q > 0;
+        QueueChip.Content = $"{q} waiting to upload" + (_svc.NeedsSignIn ? " (sign in)" : "");
+        FailedChip.IsVisible = _svc.Failed.Count > 0;
+        FailedChip.Content = $"{_svc.Failed.Count} failed";
+        FailedText.Text = string.Join("\n", _svc.Failed.Select(f =>
+            $"{CentralTime.FormatTime(f.Catch.WeighedAt)} {_svc.ParticipantById(f.Catch.ParticipantId)?.DisplayName ?? "?"} {Codes.FormatLbs(f.Catch.WeightLbs)} – {f.Error}"));
+
+        // banner: errors first, then update notice
+        if (_svc.LastError is { } err) { Banner.IsVisible = true; BannerText.Text = err; BannerButton.IsVisible = false; }
+        else if (_update is { } u) { Banner.IsVisible = true; BannerText.Text = $"A newer weigh-in app (v{u.version}) is available. Finish this weigh-in, then update."; BannerButton.Content = "Open download page"; BannerButton.IsVisible = true; }
+        else Banner.IsVisible = false;
+
+        RenderSpecies();
+        RenderRecent();
+        if (_lastCatch != null && RecentList.SelectedItem == null) ShowPreview(_svc.Data.Catches.FirstOrDefault(c => c.Id == _lastCatch.Id) ?? _lastCatch);
+    }
+
+    List<Species>? _renderedSpecies;
+    void RenderSpecies()
+    {
+        var species = _svc.Data.Species;
+        if (_renderedSpecies != null && _renderedSpecies.Select(s => (s.Id, s.Name)).SequenceEqual(species.Select(s => (s.Id, s.Name)))) return;
+        _renderedSpecies = species.ToList();
+        if (_speciesId != null && !species.Any(s => s.Id == _speciesId)) _speciesId = null;
+        SpeciesGrid.ItemsSource = species.Select(s =>
+        {
+            var b = new ToggleButton { Content = s.Name, Tag = s.Id, IsChecked = s.Id == _speciesId };
+            b.Classes.Add("species");
+            b.Click += (_, _) => PickSpecies(s.Id);
+            return b;
+        }).ToList();
+    }
+
+    void PickSpecies(Guid? id)
+    {
+        _speciesId = id;
+        foreach (var b in SpeciesGrid.ItemsSource?.OfType<ToggleButton>() ?? [])
+            b.IsChecked = id != null && (Guid)b.Tag! == id; // single choice
+        if (id != null) WeightInput.Focus();
+    }
+
+    void RenderRecent()
+    {
+        var selected = (RecentList.SelectedItem as RecentItem)?.Catch.Id;
+        var items = _svc.RecentCatches().Select(c =>
+        {
+            var p = _svc.ParticipantById(c.ParticipantId);
+            var status = c.Failed ? "upload failed" : c.Pending ? "waiting to upload" : c.Status == "voided" ? "voided" : c.Status == "held" ? "held" : "";
+            var printed = _svc.TimesPrinted(c.Id) switch { 0 => "", 1 => "printed", var n => $"printed ×{n}" };
+            var line2 = string.Join(" • ", new[] { Codes.TicketLabel(c), CentralTime.FormatTime(c.WeighedAt), _svc.SpeciesById(c.SpeciesId)?.Name, c.Station, status, printed }
+                .Where(x => !string.IsNullOrEmpty(x)));
+            var brush = c.Failed || c.Status == "voided" ? Brushes.Firebrick : c.Pending ? Brushes.DarkOrange : Brushes.SlateGray;
+            return new RecentItem(c, $"{p?.DisplayName ?? "?"}  {p?.ParticipantCode}", line2, brush, Codes.FormatLbs(c.WeightLbs));
+        }).ToList();
+        RecentList.ItemsSource = items;
+        if (selected != null) RecentList.SelectedItem = items.FirstOrDefault(i => i.Catch.Id == selected);
+    }
+
+    void ShowPreview(Catch c)
+    {
+        try
+        {
+            var png = TicketRenderer.RenderPng(_svc.TicketFor(c, reprint: false));
+            using var ms = new MemoryStream(png);
+            TicketPreview.Source = new Bitmap(ms);
+        }
+        catch (Exception e) { Log.Write("Preview: " + e.Message); }
+    }
+
+    void Say(string text, bool ok = true)
+    {
+        MessageText.Text = text;
+        MessageText.Foreground = ok ? Brushes.DarkGreen : Brushes.Firebrick;
+    }
+
+    // ------------------------------------------------------------------ auth
+    async Task SignIn()
+    {
+        if (_busy) return;
+        var email = EmailInput.Text?.Trim() ?? ""; var pw = PasswordInput.Text ?? "";
+        if (email.Length == 0 || pw.Length == 0) { SignInMessage.Text = "Enter your email and password."; return; }
+        _busy = true; SignInButton.IsEnabled = false; SignInMessage.Text = "Signing in…";
+        try
+        {
+            await _svc.SignInAsync(email, pw);
+            PasswordInput.Text = ""; SignInMessage.Text = "";
+        }
+        catch (OfflineException) { SignInMessage.Text = "Can't reach the server. Check the Wi-Fi and try again."; }
+        catch (ApiException e) { SignInMessage.Text = e.Message; }
+        catch (Exception e) { SignInMessage.Text = e.Message; Log.Write("SignIn: " + e); }
+        finally { _busy = false; SignInButton.IsEnabled = true; Render(); FocusStart(); }
+    }
+
+    async Task SignOut()
+    {
+        if (_svc.Queue.Count > 0)
+            Say($"{_svc.Queue.Count} weigh-ins are still waiting to upload. They stay on this laptop and upload after the next sign-in.", ok: false);
+        ClearAngler(focus: false);
+        await _svc.SignOutAsync();
+        Render(); FocusStart();
+    }
+
+    async Task OpenSettings()
+    {
+        var dlg = new SettingsWindow(_svc);
+        await dlg.ShowDialog(this);
+        Render();
+        await CheckPrinter();
+    }
+
+    // ------------------------------------------------------------------ weigh-in
+    void FindAngler()
+    {
+        var text = AnglerInput.Text?.Trim() ?? "";
+        if (text.Length == 0) { Say("Enter the badge number or a name.", false); return; }
+        var exact = _svc.FindParticipant(text);
+        if (exact != null && text.Any(char.IsDigit)) { SelectAngler(exact); return; }
+        var matches = _svc.SearchParticipants(text).ToList();
+        if (matches.Count == 1) { SelectAngler(matches[0]); return; }
+        if (matches.Count == 0) { Say(_svc.Data.Participants.Count == 0 ? "No participants loaded for this tournament yet." : $"No angler matches \"{text}\".", false); AnglerResults.IsVisible = false; return; }
+        AnglerResults.ItemsSource = matches.Select(p => new ListBoxItem
+        {
+            Content = $"{p.DisplayName} — {p.ParticipantCode ?? "no #"}{(string.IsNullOrEmpty(p.AgeGroup) ? "" : $" ({p.AgeGroup})")}", Tag = p,
+        }).ToList();
+        AnglerResults.IsVisible = true;
+        Say($"{matches.Count} anglers match – pick one.");
+    }
+
+    void SelectAngler(Participant p)
+    {
+        _angler = p;
+        AnglerResults.IsVisible = false;
+        AnglerInput.Text = "";
+        AnglerName.Text = p.DisplayName;
+        AnglerInfo.Text = $"Badge {p.ParticipantCode ?? "pending"} • {(string.IsNullOrEmpty(p.AgeGroup) ? "Overall" : "Overall + " + p.AgeGroup)}";
+        PickSpecies(null);           // fresh species pick for every fish
+        WeightInput.Text = "";
+        WeighPanel.IsVisible = true;
+        Say("");
+        (SpeciesGrid.ItemsSource?.OfType<ToggleButton>().FirstOrDefault() as Control ?? WeightInput).Focus();
+    }
+
+    void ClearAngler(bool focus)
+    {
+        _angler = null; PickSpecies(null); WeightInput.Text = "";
+        WeighPanel.IsVisible = false; AnglerResults.IsVisible = false;
+        if (focus) AnglerInput.Focus();
+    }
+
+    async Task Save()
+    {
+        if (_busy || _angler is not { } p) return;
+        if (_svc.Data.Species.Count == 0) { Say("No species set up for this tournament.", false); return; }
+        if (_speciesId is not Guid sid) { Say("Pick a species.", false); return; }
+        var err = WeighInService.ValidateWeight(WeightInput.Text, out var lbs);
+        if (err != null) { Say(err, false); WeightInput.Focus(); return; }
+
+        _busy = true; SaveButton.IsEnabled = false; // one click = one weigh-in
+        try
+        {
+            var c = await _svc.RecordWeighInAsync(p, sid, lbs);
+            _lastCatch = c; RecentList.SelectedItem = null; ShowPreview(c);
+            var where = c.TicketNo is int n ? $"Ticket #{n}" : _svc.Online ? "uploading…" : "saved on this laptop – uploads when back online";
+            Say($"Recorded {_svc.SpeciesById(sid)?.Name} {Codes.FormatLbs(lbs)} for {p.DisplayName} ({where}).");
+            ClearAngler(focus: true);
+            if (_svc.Settings.AutoPrint && _svc.Settings.PrintMode != PrintMode.Off) await Print(c, manual: false);
+        }
+        catch (Exception e) { Say("Not saved: " + e.Message, false); Log.Write("Save: " + e); }
+        finally { _busy = false; SaveButton.IsEnabled = true; Render(); }
+    }
+
+    async Task Print(Catch c, bool manual)
+    {
+        PrintProblem.IsVisible = false; _printProblemCatch = null;
+        try
+        {
+            await _svc.PrintAsync(c);
+            if (manual) Say($"Ticket {Codes.TicketLabel(c)} sent to the printer.");
+        }
+        catch (PrintException e)
+        {
+            _printProblemCatch = c;
+            PrintProblem.IsVisible = true;
+            PrintProblemText.Text = e.Sent
+                ? $"The printer may not have finished: {e.Message} Check the printer first – only click if nothing came out (it will say REPRINT)."
+                : $"Not printed: {e.Message}";
+            PrintAgainButton.Content = e.Sent ? "Nothing came out – print again" : "Print this ticket";
+            Log.Write($"Print {c.Id}: sent={e.Sent} {e.Message}");
+        }
+        catch (Exception e) { PrintProblem.IsVisible = true; _printProblemCatch = c; PrintProblemText.Text = "Print failed: " + e.Message; Log.Write("Print: " + e); }
+        finally { AnglerInput.Focus(); }
+    }
+
+    async Task CheckPrinter()
+    {
+        var st = await _svc.Printer.CheckAsync();
+        PrinterText.Text = "Printer: " + st.Text;
+        PrinterChip.Background = new SolidColorBrush(Color.Parse(st.Ready ? "#dcfce7" : "#fef3c7"));
+    }
+
+    static void OpenUrl(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    }
+}

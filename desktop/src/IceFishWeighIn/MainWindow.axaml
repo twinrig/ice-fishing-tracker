@@ -1,0 +1,135 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="IceFishWeighIn.MainWindow"
+        Title="Ice Fish Fest – Weigh-in" Width="1200" Height="800" MinWidth="900" MinHeight="600"
+        Icon="avares://IceFishWeighIn/Assets/icon.png" WindowStartupLocation="CenterScreen">
+  <Grid RowDefinitions="Auto,Auto,Auto,*">
+    <!-- header -->
+    <Border Grid.Row="0" Background="#0b1f44" Padding="12,8">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="Weigh-in Station" Foreground="White" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+          <ComboBox x:Name="TournamentBox" MinWidth="260" VerticalAlignment="Center" />
+          <TextBlock x:Name="StationText" Foreground="#cbd5e1" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBlock x:Name="UserText" Foreground="#cbd5e1" Margin="8,0" VerticalAlignment="Center" />
+          <Button x:Name="SettingsButton" Content="Settings" Margin="4,0" Background="#1e3a8a" Foreground="White" />
+          <Button x:Name="SignOutButton" Content="Sign out" Margin="4,0" Background="#1e3a8a" Foreground="White" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="1" Background="#e2e8f0" Padding="8,4">
+      <WrapPanel Orientation="Horizontal">
+          <Border x:Name="NetChip" Classes="chip" Background="#dcfce7"><TextBlock x:Name="NetText" Text="Online" /></Border>
+          <Button x:Name="QueueChip" IsVisible="False" Margin="4,0" Background="#fef3c7" Padding="8,3" />
+          <Button x:Name="FailedChip" IsVisible="False" Margin="4,0" Background="#fee2e2" Padding="8,3">
+            <Button.Flyout>
+              <Flyout>
+                <StackPanel Width="420" Spacing="8">
+                  <TextBlock FontWeight="Bold" Text="Weigh-ins the server rejected" />
+                  <TextBlock x:Name="FailedText" TextWrapping="Wrap" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="RetryFailedButton" Content="Try again" />
+                    <Button x:Name="DiscardFailedButton" Content="Discard…" />
+                  </StackPanel>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Border x:Name="PrinterChip" Classes="chip" Background="#e2e8f0"><TextBlock x:Name="PrinterText" Text="Checking printer…" /></Border>
+      </WrapPanel>
+    </Border>
+
+    <Border Grid.Row="2" x:Name="Banner" IsVisible="False" Background="#fef9c3" Padding="12,6">
+      <DockPanel>
+        <Button x:Name="BannerButton" DockPanel.Dock="Right" IsVisible="False" />
+        <TextBlock x:Name="BannerText" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <!-- main -->
+    <Grid Grid.Row="3" ColumnDefinitions="*,400" x:Name="MainArea">
+      <ScrollViewer Grid.Column="0">
+        <StackPanel Margin="20" Spacing="12" MaxWidth="720" HorizontalAlignment="Left">
+          <TextBlock Text="Angler (badge number or name)" FontWeight="SemiBold" />
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox x:Name="AnglerInput" FontSize="20" Watermark="e.g. 42 or Smith" />
+            <Button Grid.Column="1" x:Name="FindButton" Content="Find" Margin="8,0,0,0" Padding="18,8" />
+          </Grid>
+          <ListBox x:Name="AnglerResults" IsVisible="False" MaxHeight="220" />
+
+          <Border x:Name="WeighPanel" IsVisible="False" BorderBrush="#cbd5e1" BorderThickness="1" CornerRadius="8" Padding="16">
+            <StackPanel Spacing="10">
+              <DockPanel>
+                <Button x:Name="CancelAnglerButton" DockPanel.Dock="Right" Content="Change angler" />
+                <StackPanel>
+                  <TextBlock x:Name="AnglerName" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
+                  <TextBlock x:Name="AnglerInfo" Foreground="#475569" />
+                </StackPanel>
+              </DockPanel>
+              <TextBlock Text="Species" FontWeight="SemiBold" />
+              <ItemsControl x:Name="SpeciesGrid">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+              <TextBlock Text="Weight (lbs, decimals OK)" FontWeight="SemiBold" />
+              <TextBox x:Name="WeightInput" FontSize="24" Watermark="e.g. 2.35" />
+              <Button x:Name="SaveButton" Classes="primary" Content="Save &amp; Print Ticket" HorizontalAlignment="Stretch"
+                      HorizontalContentAlignment="Center" FontSize="20" Padding="12" />
+            </StackPanel>
+          </Border>
+          <TextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="16" />
+          <StackPanel x:Name="PrintProblem" IsVisible="False" Orientation="Horizontal" Spacing="8">
+            <Button x:Name="PrintAgainButton" Content="Print this ticket" />
+            <TextBlock x:Name="PrintProblemText" VerticalAlignment="Center" TextWrapping="Wrap" MaxWidth="520" Foreground="#b91c1c" />
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <Border Grid.Column="1" Background="#f1f5f9" Padding="12">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+          <TextBlock Text="Last ticket" FontWeight="SemiBold" />
+          <Border Grid.Row="1" Background="White" BorderBrush="#cbd5e1" BorderThickness="1" Margin="0,6" HorizontalAlignment="Center">
+            <Image x:Name="TicketPreview" Width="220" Height="302" RenderOptions.BitmapInterpolationMode="HighQuality" />
+          </Border>
+          <TextBlock Grid.Row="2" Text="Recent tickets (newest first)" FontWeight="SemiBold" Margin="0,8,0,4" />
+          <ListBox Grid.Row="3" x:Name="RecentList">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Line1}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Line2}" FontSize="12" Foreground="{Binding Line2Brush}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Weight}" FontWeight="Bold" VerticalAlignment="Center" Margin="8,0,0,0" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+            <Button x:Name="ReprintButton" Content="Reprint selected" IsEnabled="False" />
+            <Button x:Name="RefreshButton" Content="Refresh" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- sign in overlay -->
+    <Border Grid.Row="3" x:Name="SignInPanel" Background="#f8fafc" IsVisible="False">
+      <Border Width="420" VerticalAlignment="Center" HorizontalAlignment="Center" Background="White" BorderBrush="#cbd5e1"
+              BorderThickness="1" CornerRadius="10" Padding="24">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Staff sign in" FontSize="22" FontWeight="Bold" />
+          <TextBlock Text="Use the same email and password as the tracker website." Foreground="#475569" TextWrapping="Wrap" />
+          <TextBox x:Name="EmailInput" Watermark="Email" />
+          <TextBox x:Name="PasswordInput" Watermark="Password" PasswordChar="●" />
+          <Button x:Name="SignInButton" Classes="primary" Content="Sign in" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          <TextBlock x:Name="SignInMessage" Foreground="#b91c1c" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+    </Border>
+  </Grid>
+</Window>
