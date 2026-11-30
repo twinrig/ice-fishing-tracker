@@ -975,16 +975,62 @@ function exportCatches() {
 }
 function exportLeaderboard() {
   const data = currentBoards();
-  const rows = [['board', 'section', 'rank', 'name', 'species', 'lbs']];
-  (data?.boards || []).forEach(b => boardSections(b).forEach(sec => sec.rows.forEach(r => rows.push([b.title, sec.name || '', r.rank, r.name, r.species, Number(r.lbs).toFixed(2)]))));
+  const rows = [['board', 'section', 'rank', 'name', 'species', 'lbs', 'weighed_at']];
+  (data?.boards || []).forEach(b => boardSections(b).forEach(sec => sec.rows.forEach(r => rows.push([b.title, sec.name || '', r.rank, r.name, r.species, Number(r.lbs).toFixed(2), r.weighed_at || '']))));
   download(`${slug(S.t?.name || data?.tournament?.name)}-leaderboard.csv`, toCSV(rows));
 }
 
 // ---------------------------------------------------------------- gate
+// Two-column species toggles (radio: exactly one). Used on weigh-in and the ticket edit form.
+function renderSpeciesPicker(boxId, hiddenId, selectedId) {
+  const box = $(boxId), hidden = $(hiddenId); if (!box || !hidden) return;
+  const sel = selectedId || '';
+  hidden.value = sel;
+  if (!S.species.length) {
+    box.innerHTML = '<p class="text-sm text-slate-500 col-span-2">No species set up for this tournament.</p>';
+    return;
+  }
+  box.innerHTML = S.species.map((s, i) => {
+    const on = s.id === sel;
+    return `<button type="button" role="radio" aria-checked="${on}" data-species-id="${s.id}"
+      tabindex="${on || (!sel && i === 0) ? 0 : -1}" class="species-btn">${esc(s.name)}</button>`;
+  }).join('');
+  if (!box._bound) {
+    box._bound = true;
+    box.addEventListener('click', e => {
+      const btn = e.target.closest('[data-species-id]');
+      if (btn && box.contains(btn)) selectSpecies(boxId, hiddenId, btn.dataset.speciesId, false);
+    });
+    box.addEventListener('keydown', e => speciesPickerKey(e, boxId, hiddenId));
+  }
+}
+function selectSpecies(boxId, hiddenId, id, moveFocus) {
+  const box = $(boxId), hidden = $(hiddenId); if (!box || !hidden) return;
+  hidden.value = id || '';
+  [...box.querySelectorAll('[data-species-id]')].forEach((b, i) => {
+    const on = b.dataset.speciesId === hidden.value;
+    b.setAttribute('aria-checked', on);
+    b.tabIndex = on || (!hidden.value && i === 0) ? 0 : -1;
+    if (moveFocus && on) b.focus();
+  });
+}
+function speciesPickerKey(e, boxId, hiddenId) {
+  const btns = [...($(boxId)?.querySelectorAll('[data-species-id]') || [])];
+  if (!btns.length) return;
+  const i = Math.max(0, btns.findIndex(b => b === document.activeElement || b.getAttribute('aria-checked') === 'true'));
+  let n = i;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); n = (i + 1) % btns.length; }
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); n = (i - 1 + btns.length) % btns.length; }
+  else if (e.key === 'Home') { e.preventDefault(); n = 0; }
+  else if (e.key === 'End') { e.preventDefault(); n = btns.length - 1; }
+  else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); selectSpecies(boxId, hiddenId, btns[i].dataset.speciesId, true); return; }
+  else return;
+  selectSpecies(boxId, hiddenId, btns[n].dataset.speciesId, true);
+}
 function populateSelects() {
-  const cur = $('species').value;
-  $('species').innerHTML = S.species.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-  if (cur) $('species').value = cur;
+  // Keep a pick only while the weigh-in form is already open (live refresh). A new lookup starts empty.
+  const formOpen = $('weighForm') && !$('weighForm').classList.contains('hidden');
+  renderSpeciesPicker('speciesPicker', 'species', formOpen ? $('species').value : '');
 }
 
 function codePoolKey() { return 'ift.codes.' + S.tid; }
@@ -1194,6 +1240,8 @@ function lookupParticipant() {
   const p = S.participants.find(x => x.participant_code === code);
   if (!p) return msg('weighMsg', 'Participant not found: ' + code, false);
   S.currentParticipant = p;
+  $('species').value = '';
+  $('weightLbs').value = '';
   $('weighForm').classList.remove('hidden');
   $('pInfo').textContent = `${p.display_name} • ${divisionText(p)} • ${code}`;
   $('weighMsg').textContent = '';
@@ -1208,7 +1256,8 @@ function submitWeighIn() {
   const total = round2(parseFloat($('weightLbs').value));
   if (!(total > 0)) return msg('weighMsg', 'Enter a weight in pounds (e.g. 2.35)', false);
   if (total > 500) return msg('weighMsg', 'Weight must be 500 lbs or less', false);
-  if (!$('species').value) return msg('weighMsg', 'No species set up for this tournament', false);
+  if (!S.species.length) return msg('weighMsg', 'No species set up for this tournament', false);
+  if (!$('species').value) return msg('weighMsg', 'Pick a species', false);
   const row = {
     id: uuid(), tournament_id: S.tid, participant_id: p.id, species_id: $('species').value, weight_lbs: total,
     station: $('stationName').value.trim() || null, weighed_at: new Date().toISOString(), source: 'station', status: 'active'
@@ -1219,6 +1268,7 @@ function submitWeighIn() {
   S.lastTicket = { cid: row.id, c: { ...row }, p, weigher }; updateReprintBtn();
   if (autoPrintOn()) printWeighTicket(p, { ...row }, { weigher });
   $('weightLbs').value = '';
+  $('species').value = '';
   $('weighForm').classList.add('hidden'); S.currentParticipant = null;
   msg('weighMsg', `Recorded ${speciesName(row.species_id)} ${formatLbs(total)} for ${p.display_name}`);
   $('scanNum').focus();
@@ -1271,8 +1321,8 @@ function openTicket(id) {
   S.ticketId = id;
   $('tkAngler').innerHTML = S.participants.slice().sort((a, b) => a.display_name.localeCompare(b.display_name))
     .map(p => `<option value="${p.id}">${esc(p.display_name)} — ${esc(p.participant_code || 'no #')}${p.age_group ? ' (' + esc(p.age_group) + ')' : ''}</option>`).join('');
-  $('tkSpecies').innerHTML = S.species.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
-  $('tkAngler').value = c.participant_id; $('tkSpecies').value = c.species_id;
+  $('tkAngler').value = c.participant_id;
+  renderSpeciesPicker('tkSpeciesPicker', 'tkSpecies', c.species_id);
   $('tkWeight').value = Number(c.weight_lbs).toFixed(2); $('tkNote').value = c.note || '';
   $('tkMsg').textContent = ''; showVoidConfirm(false); refreshTicketHeader();
   openModal('ticketModal'); loadTicketHistory(id);
@@ -1297,6 +1347,7 @@ function saveTicket() {
   const c = S.catches.find(x => x.id === S.ticketId); if (!c) return;
   const w = round2(parseFloat($('tkWeight').value));
   if (!(w > 0) || w > 500) return msg('tkMsg', 'Enter a weight between 0.01 and 500 lbs', false);
+  if (!$('tkSpecies').value) return msg('tkMsg', 'Pick a species', false);
   const want = { participant_id: $('tkAngler').value, species_id: $('tkSpecies').value, weight_lbs: w, note: $('tkNote').value.trim().slice(0, 200) || null };
   const patch = {};
   for (const [k, v] of Object.entries(want)) if (k === 'weight_lbs' ? round2(c[k]) !== v : (c[k] ?? null) !== v) patch[k] = v;
@@ -1357,11 +1408,14 @@ function bestFishRows(active, pById, sById, speciesId, group, topN) {
     if (!b || w > b.w || (w === b.w && ((c.weighed_at || '') < (b.c.weighed_at || '') || ((c.weighed_at || '') === (b.c.weighed_at || '') && (c.ticket_no || 1e9) < (b.c.ticket_no || 1e9)))))
       best[c.participant_id] = { w, c };
   }
-  const list = Object.values(best).map(b => ({ p: pById[b.c.participant_id], lbs: round2(b.w), species: sById[b.c.species_id]?.name || '' }))
+  const list = Object.values(best).map(b => ({
+      p: pById[b.c.participant_id], lbs: round2(b.w), species: sById[b.c.species_id]?.name || '',
+      at: b.c.weighed_at || '', ticket: b.c.ticket_no || 1e9
+    }))
     .filter(x => x.p && (!group || x.p.age_group === group))
-    .sort((a, b) => b.lbs - a.lbs || a.p.display_name.localeCompare(b.p.display_name));
-  let rank = 0;
-  return (topN ? list.slice(0, topN) : list).map((x, i) => { if (i === 0 || x.lbs !== list[i - 1].lbs) rank = i + 1; return { rank, name: x.p.display_name, species: x.species, lbs: x.lbs }; });
+    // Heavier fish first; equal weights: the earlier weigh-in wins a better (unique) rank.
+    .sort((a, b) => b.lbs - a.lbs || (a.at || '').localeCompare(b.at || '') || a.ticket - b.ticket || a.p.display_name.localeCompare(b.p.display_name));
+  return (topN ? list.slice(0, topN) : list).map((x, i) => ({ rank: i + 1, name: x.p.display_name, species: x.species, lbs: x.lbs, weighed_at: x.at }));
 }
 function computeBoards() {
   if (!S.t) return null;
@@ -1386,23 +1440,29 @@ function boardSections(b) { return b.groups ? b.groups : [{ name: null, rows: b.
 function boardHasData(b) { return boardSections(b).some(s => s.rows.length); }
 // Place-list markup shared by the Leaderboard page and the big screen (navy theme, rank badge, species/weight columns).
 // size: 'page' (Leaderboard tab), 'tv-lg' (Overall on the TV), 'tv' (youth/species on the TV). limit: TV top N, or all rows.
+function formatBoardTime(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' });
+}
 function placeRows(rows, { limit, showSpecies = true, size = 'page' } = {}) {
   const list = limit != null ? rows.slice(0, limit) : rows;
   const tv = size === 'tv-lg' || size === 'tv', big = size === 'tv-lg';
   const rowCls = tv
-    ? `flex items-baseline gap-4 border-b border-[color:var(--tv-line)] ${big ? 'py-2' : 'py-1 text-2xl'}`
-    : 'flex items-baseline gap-3 md:gap-4 border-b border-[color:var(--tv-line)] py-2 text-base md:text-xl';
-  const spCls = tv ? `${big ? 'w-56' : 'w-40'} truncate text-sky-200` : 'w-24 sm:w-36 md:w-44 truncate text-sky-200';
-  const wtCls = tv ? `${big ? 'w-44' : 'w-36'} text-right font-bold whitespace-nowrap` : 'w-20 sm:w-28 md:w-36 text-right font-bold whitespace-nowrap';
+    ? `flex items-baseline gap-3 md:gap-4 border-b border-[color:var(--tv-line)] ${big ? 'py-2' : 'py-1 text-2xl'}`
+    : 'flex items-baseline gap-2 sm:gap-3 md:gap-4 border-b border-[color:var(--tv-line)] py-2 text-base md:text-xl';
+  const spCls = tv ? `${big ? 'w-44' : 'w-32'} truncate text-sky-200` : 'w-20 sm:w-28 md:w-40 truncate text-sky-200';
+  const tmCls = tv ? `${big ? 'w-28' : 'w-24'} shrink-0 whitespace-nowrap text-sky-200` : 'w-[4.75rem] sm:w-20 shrink-0 whitespace-nowrap text-sky-200';
+  const wtCls = tv ? `${big ? 'w-36' : 'w-28'} text-right font-bold whitespace-nowrap` : 'w-16 sm:w-24 md:w-28 text-right font-bold whitespace-nowrap';
   const empty = tv ? '<p class="text-sky-200/60 text-xl py-1">No fish yet</p>' : '<p class="text-sky-200/70 py-2">No fish yet</p>';
   return list.map(r => `<div class="${rowCls}">
       <span class="flex-1 min-w-0 truncate"><span class="${r.rank === 1 ? 'rank-1' : ''}">${r.rank}.</span> ${esc(r.name)}</span>
       ${showSpecies ? `<span class="${spCls}">${esc(r.species || '')}</span>` : ''}
+      <span class="${tmCls}">${esc(formatBoardTime(r.weighed_at))}</span>
       <span class="${wtCls}">${formatLbs(r.lbs)}</span></div>`).join('')
     || empty;
 }
 function placeHead(showSpecies) {
-  return `<div class="flex gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-24 sm:w-36 md:w-44">Species</span>' : ''}<span class="w-20 sm:w-28 md:w-36 text-right">Weight</span></div>`;
+  return `<div class="flex gap-2 sm:gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-20 sm:w-28 md:w-40">Species</span>' : ''}<span class="w-[4.75rem] sm:w-20 shrink-0" title="Weigh-in time, Central">Time</span><span class="w-16 sm:w-24 md:w-28 text-right">Weight</span></div>`;
 }
 // One button per display: Overall, each youth division, each species. Selection lives in #board=<slug>.
 function boardDisplays(data) {

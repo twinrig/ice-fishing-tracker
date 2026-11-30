@@ -79,6 +79,26 @@
     #printArea .print-card, #printArea .print-ticket { border: none; }
     #printArea .print-ticket { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   }
+  .species-btn {
+    min-height: 3rem;
+    padding: .65rem .75rem;
+    border: 2px solid #cbd5e1;
+    background: #fff;
+    color: var(--brand-blue-deep);
+    border-radius: .5rem;
+    font-weight: 600;
+    font-size: 1rem;
+    line-height: 1.2;
+    text-align: center;
+    width: 100%;
+  }
+  .species-btn:hover { border-color: var(--brand-blue); background: #edf3fa; }
+  .species-btn:focus-visible { outline: 3px solid var(--brand-cyan); outline-offset: 2px; }
+  .species-btn[aria-checked="true"] {
+    background: var(--brand-blue);
+    color: #fff;
+    border-color: var(--brand-blue);
+  }
   .board-tabs { scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
   .board-tabs button { flex: 0 0 auto; }
   #mainNav .tab-btn { flex: 0 0 auto; white-space: nowrap; }
@@ -333,7 +353,11 @@
         <button onclick="lookupParticipant()" class="bg-blue-600 text-white px-4 py-2 rounded mb-4">Look Up</button>
         <div id="weighForm" class="hidden space-y-3">
           <div id="pInfo" class="bg-slate-50 p-3 rounded font-medium"></div>
-          <select id="species" class="w-full border rounded px-3 py-2"></select>
+          <div>
+            <div id="speciesLabel" class="text-sm font-medium mb-1">Species <span class="text-red-600">*</span></div>
+            <div id="speciesPicker" role="radiogroup" aria-labelledby="speciesLabel" class="grid grid-cols-2 gap-2"></div>
+            <input type="hidden" id="species" value="">
+          </div>
           <label class="block text-sm font-medium">Weight (lbs, decimals OK)</label>
           <input id="weightLbs" type="number" inputmode="decimal" min="0.01" max="500" step="0.01" placeholder="e.g. 2.35" class="w-full border rounded px-3 py-2 text-lg" onkeydown="if(event.key==='Enter') submitWeighIn()">
           <button onclick="submitWeighIn()" class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold">Submit & Print Ticket</button>
@@ -533,12 +557,13 @@
     <form id="tkForm" class="space-y-3" onsubmit="saveTicket(); return false;">
       <label class="block text-sm font-medium">Angler
         <select id="tkAngler" class="mt-1 w-full border rounded px-3 py-2 text-base"></select></label>
-      <div class="grid grid-cols-2 gap-3">
-        <label class="block text-sm font-medium">Species
-          <select id="tkSpecies" class="mt-1 w-full border rounded px-3 py-2 text-base"></select></label>
-        <label class="block text-sm font-medium">Weight (lbs)
-          <input id="tkWeight" type="number" inputmode="decimal" min="0.01" max="500" step="0.01" class="mt-1 w-full border rounded px-3 py-2 text-base"></label>
+      <div>
+        <div id="tkSpeciesLabel" class="text-sm font-medium mb-1">Species <span class="text-red-600">*</span></div>
+        <div id="tkSpeciesPicker" role="radiogroup" aria-labelledby="tkSpeciesLabel" class="grid grid-cols-2 gap-2"></div>
+        <input type="hidden" id="tkSpecies" value="">
       </div>
+      <label class="block text-sm font-medium">Weight (lbs)
+        <input id="tkWeight" type="number" inputmode="decimal" min="0.01" max="500" step="0.01" class="mt-1 w-full border rounded px-3 py-2 text-base"></label>
       <label class="block text-sm font-medium">Note (optional)
         <input id="tkNote" maxlength="200" placeholder="e.g. re-weighed, wrong angler scanned" class="mt-1 w-full border rounded px-3 py-2 text-base"></label>
       <div class="flex flex-wrap gap-2">
@@ -593,7 +618,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261127c"></script>
-<script src="app.js?v=20261127c"></script>
+<script src="config.js?v=20261129a"></script>
+<script src="app.js?v=20261129a"></script>
 </body>
 </html>

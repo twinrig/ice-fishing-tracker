@@ -113,9 +113,11 @@ To remove someone completely, delete their user in Authentication → Users (the
   - **Species** – a section per species, ranked by each angler's biggest fish **of that species**.
   - Example: Bob weighs crappie 2, bass 3, bass 3.5, walleye 4 → Overall shows his 4.00 lb walleye; Bass shows his
     3.50 lb bass; Crappie shows his 2.00 lb crappie.
-- Overall and Youth Divisions show aligned columns **Angler | Species | Weight** (the counted fish). Species
-  sections show **Angler | Weight** only (the section is the species). No division text. Same on the big screen.
-- Ties share a rank (listed by name). Voided tickets don't count.
+- Overall and Youth Divisions show aligned columns **Angler | Species | Time | Weight** (the counted fish). Species
+  boards show **Angler | Time | Weight** only (the section is the species). No division text. Same on the big screen.
+  **Time** is the original weigh-in time in Central Time (e.g. 1:42 PM); editing a ticket does not change it.
+- **Tie-breaker: the first fish weighed in wins.** Equal weights are ranked by earliest `weighed_at` (then ticket
+  number). Ranks are unique – ties no longer share a place. Voided tickets don't count.
 - The **Leaderboard** page (public and staff) uses the same navy styling as the Big Screen, edge-to-edge with
   **no ice-blue page frame** and **no auto-scroll**. A row of buttons switches between **Overall**, each youth
   division and each species (the active button is highlighted; the selection is kept in `#board=…`). Each board
@@ -209,7 +211,7 @@ included in the participants export. The Participants tab counts one-hole / two-
   - Nothing is saved until you click **Import** under the preview.
   Re-importing the same file skips rows already imported.
 - **Exports (Setup):** participants (including `age`, `birth_date`, `youth_division`, `hole_tickets`, `email`, `phone`),
-  weigh-ins, leaderboard (`board, section, rank, name, species, lbs`).
+  weigh-ins, leaderboard (`board, section, rank, name, species, lbs, weighed_at`).
 
 Weights are a single decimal-pounds value (`catches.weight_lbs`, 2 decimals, must be > 0 and ≤ 500).
 There is no angler check-in step, no fish length and no staff initials. Each weigh-in automatically records the
@@ -232,6 +234,10 @@ Edits work offline like weigh-ins and sync later; leaderboards update on their o
   "Change history"). The weigh-in CSV export includes ticket number, code, note and last-changed time.
 
 ## Weigh tickets and auto-print (Brother QL-800)
+
+On the Weigh-in screen, **Species** is a two-column grid of large buttons (not a drop-down). Exactly one species
+must be picked before submit; the pick clears after each fish so the next one is chosen fresh. The same buttons
+are on the ticket edit form.
 
 When the worker enters the weight and hits **Submit & Print Ticket** (or Enter), the weigh-in is saved and the
 ticket prints right away, both online and offline (it's queued and syncs later). There's no preview window; the cursor goes
