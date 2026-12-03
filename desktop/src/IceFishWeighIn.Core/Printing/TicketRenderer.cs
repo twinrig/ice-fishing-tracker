@@ -75,8 +75,9 @@ public static class TicketRenderer
         return SKTypeface.FromFamilyName(null, style) ?? SKTypeface.Default;
     }
 
-    public static SKBitmap Render(TicketData d)
+    public static SKBitmap Render(TicketData d, QlMedia? media = null)
     {
+        if (media?.IsDieCut == true) return RenderDk11209(d);
         var bmp = new SKBitmap(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var c = new SKCanvas(bmp);
         c.Clear(SKColors.White);
@@ -146,9 +147,9 @@ public static class TicketRenderer
         return bmp;
     }
 
-    public static byte[] RenderPng(TicketData d)
+    public static byte[] RenderPng(TicketData d, QlMedia? media = null)
     {
-        using var bmp = Render(d);
+        using var bmp = Render(d, media);
         using var img = SKImage.FromBitmap(bmp);
         using var data = img.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();
@@ -181,5 +182,106 @@ public static class TicketRenderer
         uint r = c.Red * 257u * a / 0xFFFF, g = c.Green * 257u * a / 0xFFFF, b = c.Blue * 257u * a / 0xFFFF;
         uint y = (r * 299 + g * 587 + b * 114) / 1000;
         return y < 0x8000;
+    }
+
+    /// <summary>Compact landscape ticket for DK-11209 (print area 58.9 × 22.9 mm = 732 × 271 including
+    /// the 18-dot unprintable sides, which ToPrintableRows crops). Angler, weight, ticket # / code, and a
+    /// QR of the ticket code, sized to fit the short 29 mm feed length. No logo — it wouldn't fit.</summary>
+    public static SKBitmap RenderDk11209(TicketData d)
+    {
+        const int w = Width, h = 271; // print-area length for DK-11209 (696×271 after side crop)
+        var bmp = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var c = new SKCanvas(bmp);
+        c.Clear(SKColors.White);
+        float left = QlRaster.UnprintableSide + 6, right = w - QlRaster.UnprintableSide - 6;
+        const int qrSize = 118;
+        float qrX = left, qrY = 16;
+        if (!string.IsNullOrEmpty(d.Code))
+        {
+            var qr = BadgeRenderer.Qr(d.Code);
+            int cell = Math.Max(3, qrSize / qr.Width);
+            float qw = qr.Width * cell, qx = qrX + (qrSize - qw) / 2, qy = qrY + (qrSize - qw) / 2;
+            using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill };
+            for (int row = 0; row < qr.Height; row++)
+                for (int col = 0; col < qr.Width; col++)
+                    if (qr[col, row]) c.DrawRect(qx + col * cell, qy + row * cell, cell, cell, ink);
+        }
+        float tx = left + qrSize + 12, tw = right - tx;
+
+        (SKPaint paint, float width) Make(string s, bool bold, double pt, bool mono = false)
+        {
+            var paint = new SKPaint
+            {
+                Color = SKColors.Black, IsAntialias = true, Typeface = Face(bold, mono),
+                TextSize = (float)(pt * 300 / 72), TextAlign = SKTextAlign.Left,
+            };
+            return (paint, paint.MeasureText(s));
+        }
+        void Draw(string s, bool bold, double pt, float x, float baseline, SKTextAlign align = SKTextAlign.Left, bool mono = false, float? max = null)
+        {
+            var (paint, mw) = Make(s, bold, pt, mono);
+            using (paint)
+            {
+                paint.TextAlign = align;
+                var limit = max ?? (align == SKTextAlign.Left ? right - x : x - left);
+                if (mw > limit && limit > 0) paint.TextSize *= limit / mw;
+                c.DrawText(s, x, baseline, paint);
+            }
+        }
+        List<string> Wrap(string s, bool bold, double pt, float maxW)
+        {
+            using var paint = new SKPaint { Typeface = Face(bold), TextSize = (float)(pt * 300 / 72) };
+            var lines = new List<string>(); var line = "";
+            foreach (var word in s.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trial = line.Length == 0 ? word : line + " " + word;
+                if (line.Length == 0 || paint.MeasureText(trial) <= maxW) line = trial;
+                else { lines.Add(line); line = word; }
+            }
+            if (line.Length > 0) lines.Add(line);
+            return lines.Count > 0 ? lines : [""];
+        }
+
+        var title = d.Test ? "TEST PRINT" : "WEIGH TICKET" + (d.Reprint ? " – REPRINT" : "");
+        Draw(d.EventName, true, 7, tx, 28, max: tw * 0.62f);
+        Draw(title, true, 7, right, 28, SKTextAlign.Right, max: tw * 0.36f);
+
+        const double namePt = 13;
+        var nameLines = Wrap(d.AnglerName, true, namePt, tw);
+        if (nameLines.Count > 2) { nameLines = [d.AnglerName]; } // shrink-to-fit one line if very long
+        float nameSize = (float)(namePt * 300 / 72); // ~54
+        float nameTop = 48;
+        for (int i = 0; i < nameLines.Count && i < 2; i++)
+            Draw(nameLines[i], true, nameLines.Count > 1 ? 11 : namePt, tx, nameTop + nameSize + i * (nameSize + 4), max: tw);
+
+        float infoY = nameTop + (nameLines.Count > 1 ? 2 : 1) * (nameSize + 4) + nameSize + 8;
+        var no = d.TicketNo is int n && !d.Test ? $"#{n}" : d.Test ? "TEST" : "# pending";
+        var ticket = $"{no}  {d.Code}";
+        var species = d.Species.Length > 0 ? d.Species.ToUpperInvariant() : "";
+        var weight = Codes.FormatLbs(d.WeightLbs);
+        var rightText = string.IsNullOrEmpty(species) ? weight : species + "  " + weight;
+        var (wp, ww) = Make(rightText, true, 13);
+        wp.Dispose();
+        float weightMax = Math.Min(ww, tw * 0.48f);
+        Draw(rightText, true, 13, right, infoY, SKTextAlign.Right, max: weightMax);
+        Draw(ticket, true, 10, tx, infoY, mono: true, max: tw - weightMax - 16);
+
+        var by = string.Join(" • ", new[]
+        {
+            string.IsNullOrEmpty(d.Badge) ? null : "Badge " + d.Badge + (string.IsNullOrEmpty(d.AgeGroup) ? "" : " • " + d.AgeGroup),
+            CentralTime.Format(d.WeighedAt),
+            string.IsNullOrWhiteSpace(d.Station) ? null : "Station " + d.Station,
+            string.IsNullOrWhiteSpace(d.Weigher) ? null : d.Weigher,
+        }.Where(x => x != null));
+        float footY = Math.Min(infoY + 36, d.Voided ? h - 48 : h - 14);
+        if (by.Length > 0) Draw(by, false, 6.5, tx, footY, max: tw);
+
+        if (d.Voided)
+        {
+            using var box = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
+            c.DrawRect(left, h - 34, right - left, 26, box);
+            Draw("VOIDED – does not count", true, 9, (left + right) / 2, h - 15, SKTextAlign.Center);
+        }
+        return bmp;
     }
 }

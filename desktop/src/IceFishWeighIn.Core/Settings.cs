@@ -14,9 +14,11 @@ public sealed class StationSettings
     public string Printer { get; set; } = "Brother MFC-J5010DW Printer";
     /// <summary>Direct mode: "usb" (RAW through the Windows queue named in Printer) or "tcp://IP:9100".</summary>
     public string DirectTarget { get; set; } = "usb";
-    /// <summary>Direct mode: QL-800 or QL-1060N. Roll size is always 62 mm continuous (DK-22205).</summary>
+    /// <summary>Direct mode: QL-800 or QL-1060N.</summary>
     public string DirectModel { get; set; } = "QL-800";
-    /// <summary>Windows mode paper: "letter" = ticket at actual size, top-left of a letter page; "label" = 62x85 mm page for a QL driver.</summary>
+    /// <summary>"letter" = ticket at actual size, top-left of a letter page (Windows inkjet);
+    /// "label" = 62 mm continuous DK-22205 (62×85 mm ticket); "dk11209" = 62×29 mm die-cut address label.
+    /// Direct raster mode uses this too: "dk11209" vs everything else (DK-22205, the default).</summary>
     public string Paper { get; set; } = "letter";
     public bool AutoPrint { get; set; } = true;
     public Guid? TournamentId { get; set; }

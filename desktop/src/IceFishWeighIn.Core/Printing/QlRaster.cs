@@ -1,8 +1,7 @@
-// Brother QL raster command language for 62 mm continuous tape (DK-22205) and a
-// 62x85 mm ticket at 300 dpi. C# port of print-helper/qlraster.go (same bytes,
-// same golden tests). Command bytes and 62 mm pin layouts come from Brother's
-// Raster Command References (QL-800/810W/820NWB v1.01; QL-500…1060N v6.00).
-// Roll size is hard-coded to 62 mm on purpose (no size setting).
+// Brother QL raster command language for 62 mm media at 300 dpi. C# port of
+// print-helper/qlraster.go for DK-22205 continuous (same bytes, same golden tests).
+// Also supports DK-11209 62×29 mm die-cut. Command bytes and 62 mm pin layouts come
+// from Brother's Raster Command References (QL-800/810W/820NWB v1.01; QL-500…1060N v6.00).
 using System.Buffers.Binary;
 
 namespace IceFishWeighIn.Core.Printing;
@@ -10,6 +9,30 @@ namespace IceFishWeighIn.Core.Printing;
 public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int RightPins, int InvalidateBytes, bool TwoColor)
 {
     public int RowPins => BytesPerRow * 8;
+}
+
+/// <summary>What goes in ESC i z (media type / width / length) and ESC i d (feed margin).
+/// DK-22205 (default) is 62 mm continuous; DK-11209 is the 62×29 mm die-cut address label.</summary>
+public sealed record QlMedia(string Id, string Name, byte Type, byte WidthMm, byte LengthMm, int PrintableLengthDots, int FeedMarginDots, int HeightHundredths)
+{
+    public bool IsDieCut => Type == QlRaster.MediaTypeDieCut;
+
+    /// <summary>62 mm continuous tape (DK-22205). Default, and the v0.1 / v0.2.0 job bytes.</summary>
+    public static readonly QlMedia Continuous62 = new("label", "DK-22205 62 mm continuous",
+        QlRaster.MediaTypeContinuous, 62, 0, QlRaster.TicketHeightDots, QlRaster.FeedMarginDots, 335);
+
+    /// <summary>DK-11209, media ID 274: 62 × 29 mm die-cut address label (2.4" × 1.1").
+    /// Width is across the head — the same 62 mm / 696 printable pins as DK-22205 — and 29 mm is the
+    /// feed length. Not 29 mm tape (that is DK-11201 / DK-22210). Print area 58.9 × 22.9 mm =
+    /// 696 × 271 dots, width offset 18 dots, length offset 35 dots, from the QL-800 v1.01 and
+    /// QL-500…1060N v6.00 raster manuals. ESC i d feed margin must be 0 on die-cut.</summary>
+    public static readonly QlMedia Dk11209 = new("dk11209", "DK-11209 62×29 mm die-cut",
+        QlRaster.MediaTypeDieCut, 62, 29, 271, 0, 114);
+
+    /// <summary>"dk11209" selects the die-cut label; "label", "letter" and anything else stay on DK-22205
+    /// so existing settings keep the same job the printer already accepts.</summary>
+    public static QlMedia FromPaper(string? paper) =>
+        string.Equals(paper, "dk11209", StringComparison.OrdinalIgnoreCase) ? Dk11209 : Continuous62;
 }
 
 public static class QlRaster
@@ -24,6 +47,10 @@ public static class QlRaster
     public const int TicketHeightDots = 1004;
     public const int FeedMarginDots = 35; // 3 mm
     public const byte MediaTypeContinuous = 0x0A;
+    /// <summary>ESC i z media type for die-cut (both QL-800 and QL-1060N command references). The
+    /// QL-800 status response uses 4Bh, but the print-information command is 0Bh — the same way we
+    /// already send 0Ah (not 4Ah) for continuous tape.</summary>
+    public const byte MediaTypeDieCut = 0x0B;
     public const byte MediaWidthMm = 62;
 
     /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape.</summary>
@@ -43,19 +70,26 @@ public static class QlRaster
 
     public static QlModel? ResolveModelOrNull(string? name) { try { return ResolveModel(name); } catch (ArgumentException) { return null; } }
 
-    /// <summary>Complete raster job for one ticket: black only, auto-cut at the end.</summary>
-    public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows)
+    /// <summary>Complete raster job for one ticket: black only, auto-cut at the end.
+    /// <paramref name="media"/> defaults to 62 mm continuous (DK-22205) so existing callers and
+    /// golden tests stay byte-identical.</summary>
+    public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows, QlMedia? media = null)
     {
+        media ??= QlMedia.Continuous62;
         if (rows.Count == 0) throw new ArgumentException("No ticket rows to print.");
         if (model.LeftPins + PrintableDots + model.RightPins != model.RowPins)
             throw new InvalidOperationException($"Internal pin layout error for {model.Name}");
+        // Die-cut labels must be exactly the print-area length (271 rows for DK-11209). Pad or crop
+        // so the ESC i z raster count always matches the loaded media and the printer won't flash red.
+        if (media.IsDieCut && rows.Count != media.PrintableLengthDots)
+            rows = FitRows(rows, media.PrintableLengthDots);
         var buf = new MemoryStream(model.InvalidateBytes + 40 + rows.Count * (model.BytesPerRow + 3));
         buf.Write(new byte[model.InvalidateBytes]);
         buf.Write([0x1B, 0x40]);             // ESC @ initialize
         buf.Write([0x1B, 0x69, 0x61, 0x01]); // ESC i a 1: raster mode
         // ESC i z: print information (recovery on, quality, type+width+length valid)
         byte n1 = 0x80 | 0x40 | 0x08 | 0x04 | 0x02;
-        buf.Write([0x1B, 0x69, 0x7A, n1, MediaTypeContinuous, MediaWidthMm, 0]);
+        buf.Write([0x1B, 0x69, 0x7A, n1, media.Type, media.WidthMm, media.LengthMm]);
         Span<byte> four = stackalloc byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(four, (uint)rows.Count);
         buf.Write(four);
@@ -64,9 +98,9 @@ public static class QlRaster
         buf.Write([0x1B, 0x69, 0x41, 0x01]); // ESC i A: cut every 1
         buf.Write([0x1B, 0x69, 0x4B, 0x08]); // ESC i K: cut at end, two-color off, 300 dpi
         Span<byte> two = stackalloc byte[2];
-        BinaryPrimitives.WriteUInt16LittleEndian(two, FeedMarginDots);
+        BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)media.FeedMarginDots);
         buf.Write([0x1B, 0x69, 0x64]);
-        buf.Write(two);                      // 3 mm feed margin
+        buf.Write(two);                      // 3 mm on continuous; 0 on die-cut (manual requirement)
         foreach (var row in rows)
         {
             var line = PackRow(model, row);
@@ -90,5 +124,12 @@ public static class QlRaster
             output[pin / 8] |= (byte)(0x80 >> (pin % 8));
         }
         return output;
+    }
+
+    static List<bool[]> FitRows(IReadOnlyList<bool[]> rows, int n)
+    {
+        var list = rows.Take(n).ToList();
+        while (list.Count < n) list.Add(new bool[PrintableDots]);
+        return list;
     }
 }

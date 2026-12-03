@@ -16,8 +16,9 @@ public static class DriverPrinter
     public static bool Exists(string name) =>
         OperatingSystem.IsWindows() && InstalledPrinters().Any(p => string.Equals(p, name, StringComparison.OrdinalIgnoreCase));
 
-    /// <param name="paper">"letter" = top-left of the printer's default paper; "label" = 62x85 mm page (QL driver).</param>
-    /// <param name="heightHundredths">Page height in 1/100 inch: 335 for the 85 mm ticket, 350 for a 3.5 in badge card.</param>
+    /// <param name="paper">"letter" = top-left of the printer's default paper; "label" = 62x85 mm page (QL driver);
+    /// "dk11209" = 62×29 mm die-cut address label.</param>
+    /// <param name="heightHundredths">Page height in 1/100 inch: 335 for the 85 mm ticket, 114 for DK-11209, 350 for a 3.5 in badge card.</param>
     public static void Print(string printerName, byte[] ticketPng, string paper, int heightHundredths = 335, string documentName = "Ice Fish Fest ticket")
     {
         if (!OperatingSystem.IsWindows()) throw new PrintException("Windows printing only works on Windows.", sent: false);
@@ -34,12 +35,17 @@ public static class DriverPrinter
         doc.DefaultPageSettings.Landscape = false;
         const int wHund = 244; // 62 mm in 1/100 inch
         int hHund = heightHundredths; // 85 mm ticket = 335
-        if (string.Equals(paper, "label", StringComparison.OrdinalIgnoreCase))
+        bool dieCut = string.Equals(paper, "dk11209", StringComparison.OrdinalIgnoreCase);
+        if (dieCut) hHund = 114; // 29 mm
+        if (dieCut || string.Equals(paper, "label", StringComparison.OrdinalIgnoreCase))
         {
             var match = doc.PrinterSettings.PaperSizes.Cast<PaperSize>()
-                .FirstOrDefault(p => Math.Abs(p.Width - wHund) <= 4 && (p.Height == 0 || p.Height >= hHund - 4))
+                .FirstOrDefault(p => Math.Abs(p.Width - wHund) <= 4 && Math.Abs(p.Height - hHund) <= 4)
+                ?? doc.PrinterSettings.PaperSizes.Cast<PaperSize>().FirstOrDefault(p =>
+                    dieCut ? p.PaperName.Contains("29", StringComparison.Ordinal) && p.PaperName.Contains("62", StringComparison.Ordinal)
+                           : Math.Abs(p.Width - wHund) <= 4 && (p.Height == 0 || p.Height >= hHund - 4))
                 ?? doc.PrinterSettings.PaperSizes.Cast<PaperSize>().FirstOrDefault(p => p.PaperName.Contains("62", StringComparison.Ordinal));
-            doc.DefaultPageSettings.PaperSize = match ?? new PaperSize(hHund == 335 ? "Ticket 62x85mm" : $"Label 62mm x {hHund / 100.0:0.##}in", wHund, hHund);
+            doc.DefaultPageSettings.PaperSize = match ?? new PaperSize(dieCut ? "DK-11209 62x29mm" : (hHund == 335 ? "Ticket 62x85mm" : $"Label 62mm x {hHund / 100.0:0.##}in"), wHund, hHund);
         }
         doc.PrintPage += (_, e) =>
         {

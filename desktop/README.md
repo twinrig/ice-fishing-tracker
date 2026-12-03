@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.0 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.1 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -61,7 +61,8 @@ records every change, exactly like the website.
   one/two-hole tickets, missing ages and missing email/phone.
 
 The badge card is 62 mm × 3.5 in and prints through the same printer settings as tickets (Direct to a QL,
-or a Windows printer with paper "label" = 62 mm × 3.5 in page, "letter" = top-left of the sheet).
+or a Windows printer with paper "label" = 62 mm × 3.5 in page, "letter" = top-left of the sheet). Badge cards
+need 62 mm continuous tape (DK-22205), not DK-11209.
 
 ## Setup (Admin mode)
 
@@ -89,7 +90,7 @@ Open **Settings** (top right). Everything is saved in `%LOCALAPPDATA%\IceFishWei
 | Windows printer name | Exactly as in Windows **Settings → Bluetooth & devices → Printers & scanners** |
 | Connection (Direct) | `usb` = send through the Windows queue named above · `tcp://IP:9100` = network QL-1060N |
 | Model (Direct) | `QL-800` (also QL-810W/810Wc/820NWB) or `QL-1060N` |
-| Paper (Windows driver) | `Letter` = ticket at actual size, top-left of a letter page · `Label` = 62×85 mm page |
+| Label / paper | `Letter` = ticket at actual size, top-left of a letter page (inkjet) · `Label` = 62 mm continuous **DK-22205**, 62×85 mm ticket · **DK-11209** = 62×29 mm die-cut address label. Direct (QL raster) uses Label or DK-11209; Letter is treated as DK-22205. The loaded roll must match, or the QL flashes red. |
 
 Use **Test print** in Settings to check before the first fish.
 
@@ -106,7 +107,13 @@ Connection = `usb`, Model = `QL-800`.
 Model = `QL-1060N`. Reserve that IP on the router so it doesn't change. A second or "burst" station can point
 at the same address; the printer handles one ticket at a time.
 
-The roll size is fixed at 62 mm continuous (DK-22205), 62×85 mm tickets with an automatic cut.
+**Default tickets** are 62×85 mm on **DK-22205 62 mm continuous** tape, with an automatic cut.
+
+**DK-11209 (62×29 mm die-cut address labels):** set Label / paper to **DK-11209**. The app then sends
+die-cut media (type 0x0B, width 62 mm, length 29 mm) and a compact landscape ticket (name, weight,
+ticket # / code, and a QR of the ticket code) that fits the 58.9×22.9 mm print area. Switch back to
+**Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in and need continuous tape —
+the app will refuse to print a card while DK-11209 is selected.
 
 ## No Wi-Fi? (offline)
 

@@ -20,7 +20,7 @@
     <StackPanel x:Name="DirectPanel" Spacing="8">
       <TextBlock Text="Connection: usb (through the Windows queue named above) or tcp://IP:9100 for a networked QL-1060N" TextWrapping="Wrap" />
       <TextBox x:Name="TargetInput" Watermark="usb  or  tcp://192.168.1.115:9100" />
-      <TextBlock Text="Model (roll is always 62 mm continuous DK-22205)" />
+      <TextBlock Text="Model" />
       <ComboBox x:Name="ModelBox" HorizontalAlignment="Stretch">
         <ComboBoxItem Content="QL-800 (also QL-810W / 810Wc / 820NWB)" Tag="QL-800" />
         <ComboBoxItem Content="QL-1060N" Tag="QL-1060N" />
@@ -28,11 +28,13 @@
     </StackPanel>
 
     <StackPanel x:Name="PaperPanel" Spacing="8">
-      <TextBlock Text="Paper" />
+      <TextBlock Text="Label / paper" TextWrapping="Wrap" />
       <ComboBox x:Name="PaperBox" HorizontalAlignment="Stretch">
         <ComboBoxItem Content="Letter – ticket at actual size, top-left of the page (inkjet)" Tag="letter" />
-        <ComboBoxItem Content="Label – 62 x 85 mm page (QL through its Windows driver)" Tag="label" />
+        <ComboBoxItem Content="Label – 62 mm continuous DK-22205, 62 × 85 mm ticket" Tag="label" />
+        <ComboBoxItem Content="DK-11209 – 62 × 29 mm die-cut address label" Tag="dk11209" />
       </ComboBox>
+      <TextBlock Text="Direct (QL raster) uses Label (DK-22205) or DK-11209. Letter is for the Windows inkjet path (Direct treats it as DK-22205). The loaded roll must match, or the QL flashes red." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
     </StackPanel>
 
     <CheckBox x:Name="AutoPrintBox" Content="Print a ticket automatically after each weigh-in" />

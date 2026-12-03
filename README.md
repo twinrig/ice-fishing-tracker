@@ -240,7 +240,7 @@ Supabase database, staff sign-in, admin PIN and rules, saves changes on the lapt
 tickets and badge cards straight to a Brother QL-800 / QL-1060N (or any Windows printer) without the print helper.
 Since v0.2.0 it covers everything in the website's Normal and Admin modes (weigh-in, ticket edits/voids,
 participants and walk-ups, setup, CSV import/exports, issues); the leaderboard and big screen stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
-setup is in [desktop/README.md](desktop/README.md).
+setup is in [desktop/README.md](desktop/README.md). v0.2.1 adds **DK-11209** (62×29 mm die-cut) as a paper choice for the QL direct path.
 
 ## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)
 

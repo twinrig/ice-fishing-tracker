@@ -22,15 +22,16 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
                 DirectTarget target;
                 try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
                 catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-                var job = await Task.Run(() => BuildJob(model, ticket), ct);
+                var job = await Task.Run(() => BuildJob(model, ticket, QlMedia.FromPaper(s.Paper)), ct);
                 if (target.IsTcp) await SendTcpAsync(target, job, ct);
                 else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
                 break;
             }
             default:
             {
-                var png = await Task.Run(() => TicketRenderer.RenderPng(ticket), ct);
-                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper), ct);
+                var media = QlMedia.FromPaper(s.Paper);
+                var png = await Task.Run(() => TicketRenderer.RenderPng(ticket, media), ct);
+                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, media.HeightHundredths), ct);
                 break;
             }
         }
@@ -41,6 +42,8 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
     public async Task PrintBitmapAsync(Func<SKBitmap> render, int heightHundredths, string documentName, CancellationToken ct = default)
     {
         var s = settings();
+        if (QlMedia.FromPaper(s.Paper).IsDieCut)
+            throw new PrintException("Badge cards need 62 mm continuous tape (DK-22205). Settings is on DK-11209 (62×29 mm die-cut).", sent: false);
         switch (s.PrintMode)
         {
             case PrintMode.Off:
@@ -69,10 +72,11 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         }
     }
 
-    public static byte[] BuildJob(QlModel model, TicketData ticket)
+    public static byte[] BuildJob(QlModel model, TicketData ticket, QlMedia? media = null)
     {
-        using var bmp = TicketRenderer.Render(ticket);
-        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp));
+        media ??= QlMedia.Continuous62;
+        using var bmp = TicketRenderer.Render(ticket, media);
+        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), media);
     }
 
     public static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default)
@@ -114,10 +118,10 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
                         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
                         try { await c.ConnectAsync(t.Host, t.Port, cts.Token); }
                         catch { return new(false, $"{model.Name} not reachable at {t.Host}"); }
-                        return new(true, $"{model.Name} (direct, {t.Host}) ready");
+                        return new(true, $"{model.Name} (direct, {t.Host}, {QlMedia.FromPaper(s.Paper).Name}) ready");
                     }
                     if (!OperatingSystem.IsWindows()) return new(false, "USB printing needs Windows");
-                    return DriverPrinter.Exists(s.Printer) ? new(true, $"{model.Name} (direct, USB) ready") : new(false, $"Printer not found: {s.Printer}");
+                    return DriverPrinter.Exists(s.Printer) ? new(true, $"{model.Name} (direct, USB, {QlMedia.FromPaper(s.Paper).Name}) ready") : new(false, $"Printer not found: {s.Printer}");
                 }
                 default:
                     if (!OperatingSystem.IsWindows()) return new(false, "Windows printing needs Windows");

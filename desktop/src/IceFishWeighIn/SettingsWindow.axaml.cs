@@ -21,7 +21,8 @@ public partial class SettingsWindow : Window
         PrinterInput.Text = s.Printer;
         TargetInput.Text = s.DirectTarget;
         Select(ModelBox, QlRaster.ResolveModelOrNull(s.DirectModel)?.Name ?? "QL-800");
-        Select(PaperBox, s.Paper.ToLowerInvariant() == "label" ? "label" : "letter");
+        var paper = (s.Paper ?? "").ToLowerInvariant();
+        Select(PaperBox, paper is "label" or "dk11209" ? paper : "letter");
         AutoPrintBox.IsChecked = s.AutoPrint;
         UpdatesBox.IsChecked = s.CheckForUpdates;
         DataDirText.Text = $"Settings, the upload queue and the offline copy of the tournament are kept in {svc.Store.Dir}  •  App v{UpdateChecker.Current.ToString(3)}";
@@ -52,7 +53,7 @@ public partial class SettingsWindow : Window
     {
         var mode = TagOf(ModeBox);
         DirectPanel.IsVisible = mode == "Direct";
-        PaperPanel.IsVisible = mode == "Windows";
+        PaperPanel.IsVisible = mode != "Off";
         TestButton.IsEnabled = mode != "Off";
     }
 

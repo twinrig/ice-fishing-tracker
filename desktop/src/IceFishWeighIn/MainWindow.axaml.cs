@@ -259,7 +259,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            var png = TicketRenderer.RenderPng(_svc.TicketFor(c, reprint: false));
+            var png = TicketRenderer.RenderPng(_svc.TicketFor(c, reprint: false), QlMedia.FromPaper(_svc.Settings.Paper));
             using var ms = new MemoryStream(png);
             TicketPreview.Source = new Bitmap(ms);
         }
