@@ -319,12 +319,16 @@ public class Dk11209Tests
     {
         var print = new bool[696];
         print[0] = print[207] = print[208] = print[695] = true;
-        var line = QlRaster.PackRow(QlRaster.QL1060N, print); // default 56, no mirror
+        var line = QlRaster.PackRow(QlRaster.QL1060N, print); // default 56, mirror on
         bool Bit(int pin) => (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
-        Assert.True(Bit(56) && Bit(56 + 207) && Bit(56 + 208) && Bit(56 + 695));
+        // Row is reversed in the 56..751 window: image[0] lands at pin 751, image[695] at pin 56.
+        Assert.True(Bit(56 + 695) && Bit(56 + 695 - 207) && Bit(56 + 695 - 208) && Bit(56));
         Assert.False(Bit(55));
         Assert.False(Bit(56 + 696)); // pin 752 is the first past the 62 mm window
         Assert.Equal(751, 56 + 695);
+        Assert.Equal(
+            QlRaster.PackRow(QlRaster.QL1060N, print, new QlPack(56, Mirror: true)),
+            line);
     }
 
     [Fact]
@@ -339,8 +343,13 @@ public class Dk11209Tests
 
         var s = new StationSettings { Ql1060nLeftPins = 544, Ql1060nMirror = false };
         Assert.Equal(544, QlPack.For(QlRaster.QL1060N, s).ResolveLeft(QlRaster.QL1060N));
-        Assert.False(QlPack.For(QlRaster.QL1060N, s).Mirror);
+        Assert.False(QlPack.For(QlRaster.QL1060N, s).ResolveMirror(QlRaster.QL1060N));
         Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL800, s)); // 800 ignores these
+        // A fresh settings object (and a settings.json that lacks the keys) gets 56 + mirror on.
+        var fresh = QlPack.For(QlRaster.QL1060N, new StationSettings());
+        Assert.Equal(56, fresh.ResolveLeft(QlRaster.QL1060N));
+        Assert.True(fresh.ResolveMirror(QlRaster.QL1060N));
+        Assert.True(new StationSettings().Ql1060nMirror);
 
         var dir = Path.Combine(Path.GetTempPath(), "ifw-pack-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -352,5 +361,22 @@ public class Dk11209Tests
         var loaded = StationSettings.Load(path);
         Assert.Equal(56, loaded.Ql1060nLeftPins);
         Assert.True(loaded.Ql1060nMirror);
+
+        var missingPath = Path.Combine(dir, "missing-keys.json");
+        File.WriteAllText(missingPath, "{ \"print_mode\": \"direct\", \"direct_model\": \"QL-1060N\" }");
+        var missing = StationSettings.Load(missingPath);
+        Assert.Null(missing.Ql1060nLeftPins);
+        Assert.True(missing.Ql1060nMirror);
+        var fromMissing = QlPack.For(QlRaster.QL1060N, missing);
+        Assert.Equal(56, fromMissing.ResolveLeft(QlRaster.QL1060N));
+        Assert.True(fromMissing.ResolveMirror(QlRaster.QL1060N));
+
+        // QL-800 packing is unchanged and never mirrored, even if 1060N settings say otherwise.
+        var eight = new bool[696];
+        eight[0] = true;
+        var eightLine = QlRaster.PackRow(QlRaster.QL800, eight, QlPack.For(QlRaster.QL800, new StationSettings { Ql1060nMirror = true }));
+        bool EightBit(int pin) => (eightLine[pin / 8] & (0x80 >> (pin % 8))) != 0;
+        Assert.True(EightBit(12));
+        Assert.False(EightBit(12 + 695));
     }
 }

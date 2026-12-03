@@ -6,15 +6,16 @@ using System.Buffers.Binary;
 
 namespace IceFishWeighIn.Core.Printing;
 
-public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int RightPins, int InvalidateBytes, bool TwoColor)
+public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int RightPins, int InvalidateBytes, bool TwoColor, bool Mirror = false)
 {
     public int RowPins => BytesPerRow * 8;
 }
 
-/// <summary>Per-job pin placement on the print head. When <see cref="LeftPins"/> is null, packing
-/// uses the model's default. <see cref="Mirror"/> writes the 696 printable dots right-to-left in
-/// that window. QL-800 should leave this at <see cref="Default"/> (12+696+12, no mirror).</summary>
-public sealed record QlPack(int? LeftPins = null, bool Mirror = false)
+/// <summary>Per-job pin placement on the print head. Null <see cref="LeftPins"/> or
+/// <see cref="Mirror"/> fall back to the model default. QL-800 should leave this at
+/// <see cref="Default"/> (12+696+12, no mirror). QL-1060N defaults to 56+696+544 with the row
+/// mirrored (hardware-verified on DK-11209 in v0.2.3).</summary>
+public sealed record QlPack(int? LeftPins = null, bool? Mirror = null)
 {
     public static readonly QlPack Default = new();
 
@@ -27,7 +28,9 @@ public sealed record QlPack(int? LeftPins = null, bool Mirror = false)
         return left;
     }
 
-    /// <summary>QL-1060N uses the station settings (default 56, no mirror). Other models ignore them.</summary>
+    public bool ResolveMirror(QlModel model) => Mirror ?? model.Mirror;
+
+    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models ignore them.</summary>
     public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s)
     {
         if (s == null || model.Name != "QL-1060N") return Default;
@@ -80,12 +83,12 @@ public static class QlRaster
     /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape.</summary>
     public static readonly QlModel QL800 = new("QL-800", 90, 12, 12, 400, true);
     /// <summary>QL-1060N / 1050: 1296-pin (162-byte) head. The official raster manual lists
-    /// 544+696+56 for 62 mm tape, but a v0.2.2 calibration print on a QL-1060N showed the media at
-    /// the other end of the head: only the overlap of our 544–1239 packing with pins 56–751 landed
-    /// on the label (208 dots; ruler 0 sat ~230 dots from the label end = 208 plus the 18-dot
-    /// unprintable margin). Default packing is therefore 56+696+544. The published 544/56 layout
-    /// is still selectable in Settings. QL-800 stays 12+696+12.</summary>
-    public static readonly QlModel QL1060N = new("QL-1060N", 162, 56, 544, 200, false);
+    /// 544+696+56 for 62 mm tape, but a v0.2.2 calibration print showed the media at the other end
+    /// of the head (pins 56–751). A v0.2.3 print with left margin 56 and Mirror horizontally on
+    /// filled the DK-11209 label with unmirrored text, so the 1060N row is reversed on the head.
+    /// Default packing is therefore 56+696+544, mirrored. The same layout applies to DK-22205
+    /// (same 62 mm pin table). QL-800 stays 12+696+12, unmirrored.</summary>
+    public static readonly QlModel QL1060N = new("QL-1060N", 162, 56, 544, 200, false, true);
 
     public static QlModel ResolveModel(string? name)
     {
@@ -155,9 +158,10 @@ public static class QlRaster
         if (print.Length != PrintableDots) throw new ArgumentException($"Row is {print.Length} dots, want {PrintableDots}");
         var output = new byte[model.BytesPerRow];
         int left = pack.ResolveLeft(model);
+        bool mirror = pack.ResolveMirror(model);
         for (int i = 0; i < print.Length; i++)
         {
-            int src = pack.Mirror ? print.Length - 1 - i : i;
+            int src = mirror ? print.Length - 1 - i : i;
             if (!print[src]) continue;
             int pin = left + i;
             if (pin < 0 || pin >= model.RowPins) continue;
@@ -175,6 +179,7 @@ public static class QlRaster
         if (job.Length < 4) throw new ArgumentException("Job is too short to contain a raster line.");
         int n = model.BytesPerRow;
         int left = pack.ResolveLeft(model);
+        bool mirror = pack.ResolveMirror(model);
         var prefix = new byte[] { 0x67, 0x00, (byte)n };
         int p = job.AsSpan().IndexOf(prefix);
         if (p < 0) throw new ArgumentException($"No uncompressed {n}-byte raster lines in this job.");
@@ -187,7 +192,7 @@ public static class QlRaster
             {
                 int pin = left + x;
                 bool bit = pin >= 0 && pin < n * 8 && (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
-                row[pack.Mirror ? PrintableDots - 1 - x : x] = bit;
+                row[mirror ? PrintableDots - 1 - x : x] = bit;
             }
             rows.Add(row);
             p += 3 + n;

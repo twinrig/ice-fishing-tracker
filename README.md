@@ -240,7 +240,7 @@ Supabase database, staff sign-in, admin PIN and rules, saves changes on the lapt
 tickets and badge cards straight to a Brother QL-800 / QL-1060N (or any Windows printer) without the print helper.
 Since v0.2.0 it covers everything in the website's Normal and Admin modes (weigh-in, ticket edits/voids,
 participants and walk-ups, setup, CSV import/exports, issues); the leaderboard and big screen stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
-setup is in [desktop/README.md](desktop/README.md). v0.2.3 packs the QL-1060N 62 mm window at pins 56–751 (the official manual’s 544+696+56 printed only the left ~208 dots at one end of the label); Settings has **Raster left margin** and **Mirror horizontally** overrides. v0.2.2 added a **Print calibration pattern** button (Direct mode) for DK-11209, after a v0.2.1 test print on a QL-1060N came out clipped. v0.2.1 added **DK-11209** (62×29 mm die-cut) as a paper choice.
+setup is in [desktop/README.md](desktop/README.md). v0.2.4 packs the QL-1060N 62 mm window at pins 56–751 with the row mirrored (confirmed on DK-11209; also used for DK-22205); Settings defaults are **Raster left margin** 56 and **Mirror horizontally** on. v0.2.2 added a **Print calibration pattern** button (Direct mode) for DK-11209, after a v0.2.1 test print on a QL-1060N came out clipped. v0.2.1 added **DK-11209** (62×29 mm die-cut) as a paper choice.
 
 ## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)
 

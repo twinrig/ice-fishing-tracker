@@ -27,7 +27,7 @@
       </ComboBox>
       <StackPanel x:Name="Advanced1060Panel" Spacing="6">
         <TextBlock Text="Advanced (QL-1060N raster)" FontWeight="SemiBold" Margin="0,4,0,0" />
-        <TextBlock Text="Raster left margin, in pins on the 1296-pin head (default 56). The official manual lists 544, which on this printer put only ~208 dots at one end of a 62 mm label." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
+        <TextBlock Text="Raster left margin, in pins on the 1296-pin head (default 56). Mirror horizontally is on by default — this printer's 1296-pin head writes the 62 mm row reversed. The official manual lists margin 544, which printed only ~208 dots at one end of the label." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
         <TextBox x:Name="LeftPinsInput" Watermark="56" />
         <CheckBox x:Name="MirrorBox" Content="Mirror horizontally" />
       </StackPanel>

@@ -17,10 +17,12 @@ public sealed class StationSettings
     /// <summary>Direct mode: QL-800 or QL-1060N.</summary>
     public string DirectModel { get; set; } = "QL-800";
     /// <summary>QL-1060N Direct only: pin index where the 696-dot image starts on the 1296-pin head.
-    /// Null uses 56 (the hardware default after the v0.2.2 calibration). The official manual lists 544.</summary>
+    /// Null (or a missing settings.json key) uses 56. The official manual lists 544.</summary>
     public int? Ql1060nLeftPins { get; set; }
-    /// <summary>QL-1060N Direct only: pack the 696 printable dots right-to-left in the margin window.</summary>
-    public bool Ql1060nMirror { get; set; }
+    /// <summary>QL-1060N Direct only: pack the 696 printable dots right-to-left in the margin window.
+    /// Defaults to true (a v0.2.3 calibration with margin 56 and this on filled the label correctly).
+    /// A missing settings.json key also means on; an explicit false is kept.</summary>
+    public bool Ql1060nMirror { get; set; } = true;
     /// <summary>"letter" = ticket at actual size, top-left of a letter page (Windows inkjet);
     /// "label" = 62 mm continuous DK-22205 (62×85 mm ticket); "dk11209" = 62×29 mm die-cut address label.
     /// Direct raster mode uses this too: "dk11209" vs everything else (DK-22205, the default).</summary>

@@ -41,6 +41,8 @@ public class QlRasterTests
     {
         Assert.Equal(DefaultQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid()));
         Assert.Equal((56, 544, 162), (QlRaster.QL1060N.LeftPins, QlRaster.QL1060N.RightPins, QlRaster.QL1060N.BytesPerRow));
+        Assert.True(QlRaster.QL1060N.Mirror);
+        Assert.False(QlRaster.QL800.Mirror);
     }
 
     [Fact] public void GoldenJobQL800() => AssertJob(QlRaster.BuildJob(QlRaster.QL800, [Solid(), Solid()]), QlRaster.QL800, OfficialQL800SolidRow(), 2);

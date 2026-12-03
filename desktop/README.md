@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.3 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.4 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -119,12 +119,14 @@ A **Print calibration pattern** button in Settings (Direct mode only) sends a 69
 (1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)
 so you can see which pins printed and whether the image is mirrored. Load the DK-11209 roll first.
 
-**QL-1060N pin map (v0.2.3):** the official raster manual lists 544+696+56 for 62 mm tape (DK-22205 and
-DK-11209). A calibration print on this QL-1060N showed the media at the other end of the 1296-pin head
-(pins 56–751): only the left ~208 dots landed on the label, at one end, with ruler 0 about 230 dots
-from that end. The app therefore packs 56+696+544 by default (QL-800 stays 12+696+12). Settings has two
-Advanced (QL-1060N) options — **Raster left margin (pins)** (default 56) and **Mirror horizontally**
-(default off) — if a later print shows a different placement.
+**QL-1060N pin map (v0.2.4):** the official raster manual lists 544+696+56 for 62 mm tape (DK-22205 and
+DK-11209). A v0.2.2 calibration print on this QL-1060N showed the media at the other end of the
+1296-pin head (pins 56–751). A v0.2.3 print with left margin 56 and **Mirror horizontally** on filled
+the label correctly with unmirrored text, so the 1060N head row is reversed. The app therefore packs
+56+696+544, mirrored, by default — including DK-22205 continuous and tickets/badge cards. QL-800 stays
+12+696+12, unmirrored. Settings has two Advanced (QL-1060N) options — **Raster left margin (pins)**
+(default 56) and **Mirror horizontally** (default on). Existing settings.json files that lack those
+keys get the same defaults; an explicit saved value is kept.
 
 ## No Wi-Fi? (offline)
 
