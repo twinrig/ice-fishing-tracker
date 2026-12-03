@@ -242,7 +242,7 @@ Since v0.2.0 it covers everything in the website's Normal and Admin modes (weigh
 participants and walk-ups, setup, CSV import/exports, issues); the leaderboard and big screen stay on the website. Download the zip from the Releases page (tag `weighin-app-v…`);
 setup is in [desktop/README.md](desktop/README.md). v0.2.6 adds a **QL-500** Direct model (same 12+696+12 pack as the QL-800, row mirrored). v0.2.5 redesigns the DK-11209 ticket as a portrait label (logo, name, species, weight, ticket #, short time) read with the 62 mm side vertical. v0.2.4 packs the QL-1060N 62 mm window at pins 56–751 with the row mirrored (confirmed on DK-11209; also used for DK-22205); Settings defaults are **Raster left margin** 56 and **Mirror horizontally** on. v0.2.2 added a **Print calibration pattern** button (Direct mode) for DK-11209, after a v0.2.1 test print on a QL-1060N came out clipped. v0.2.1 added **DK-11209** (62×29 mm die-cut) as a paper choice.
 
-## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, or QL-1060N)
+## Weigh tickets and auto-print (print helper, MFC-J5010DW, QL-800, QL-500, or QL-1060N)
 
 On the Weigh-in screen, **Species** is a two-column grid of large buttons (not a drop-down). Exactly one species
 must be picked before submit; the pick clears after each fish so the next one is chosen fresh. The same buttons
@@ -266,18 +266,28 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
 - The Weigh-in screen shows **Printer: … ready** or **Using browser print**, with a **Test print** button and a
   **Local print helper** checkbox (saved on that laptop).
 
+- **Ticket format** (drop-down on the Weigh-in screen, saved on that laptop only) chooses the label size. The default
+  is **DK-22205 62×85 mm continuous** (unchanged). Pick **DK-11209 62×29 mm die-cut** on a laptop that prints to a
+  QL-500 (or another QL) loaded with DK-11209 labels.
 - **Auto-print tickets** (checkbox on the Weigh-in screen) is **on** by default and saved per laptop. Turn it
   off on a laptop with no printer.
 - **🖨 Reprint last ticket** reprints the last ticket from this laptop. Any older ticket: **Find / edit tickets**
   → open it → **Reprint**. Reprints are marked "REPRINT".
-- **The ticket shows:** the Ice Fish Fest logo (black and white), the tournament name, "WEIGH TICKET", the ticket # and
-  8-character ticket code, the angler's name (large) and badge number (plus youth division if any), the species,
-  the weight (largest), the date and time, the station, and who weighed it (the staff display name).
+- **The default (DK-22205) ticket shows:** the Ice Fish Fest logo (black and white), the tournament name, "WEIGH TICKET",
+  the ticket # and 8-character ticket code, the angler's name (large) and badge number (plus youth division if any),
+  the species, the weight (largest), the date and time, the station, and who weighed it (the staff display name).
   Offline the ticket # isn't known yet, so it prints the ticket code (search it later in Find / edit tickets).
   Voided tickets reprint with "VOIDED – does not count".
-- **Size:** 62mm wide x 85mm (2mm margins), black only. It's made for the Brother QL-800 with **62mm continuous
+- **Size (default):** 62mm wide x 85mm (2mm margins), black only. It's made for the Brother QL-800 with **62mm continuous
   tape (DK-22205)**. A 62x100 die-cut label (DK-11202) also fits. On a letter printer it prints small in the
   top-left corner, which works as a fallback.
+- **The DK-11209 ticket** matches the Windows app (v0.2.5+): held taller than wide (29 mm wide × 62 mm tall), logo at
+  the top, angler name large, species, weight, ticket # and a short time like "Dec 2, 8:42 PM". No QR, ticket code,
+  station line, or "WEIGH TICKET – REPRINT". Voided tickets show a **VOIDED** banner under the logo. The browser page
+  is the driver's landscape 62×29 mm (`@page { size: 62mm 29mm; margin: 0 }`) with the portrait layout rotated 90°
+  counter-clockwise so the printed label reads upright when the 62 mm side is vertical. Black only, no headers or
+  footers. If the local print helper is in direct raster mode, this format is sent as a 62×29 mm PDF through the
+  Windows driver (Sumatra) instead of the 62×85 mm PNG.
 
 ### One-time setup on the weigh-in laptop (Windows)
 
@@ -311,6 +321,27 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
 
 On a Mac or Linux laptop the flag is the same, e.g.
 `open -na "Google Chrome" --args --kiosk-printing --user-data-dir=$HOME/IceFishWeigh https://twinrig.github.io/ice-fishing-tracker/?tab=weighin`.
+
+### Brother QL-500 + DK-11209 (browser print through the Windows driver)
+
+Use this when the laptop has the **Brother QL-500** Windows driver and is loaded with **DK-11209** (62×29 mm die-cut)
+labels. Brave and Chrome (Chromium) work the same way.
+
+1. In Windows **Printers & scanners** → **Brother QL-500** → Printing preferences, set the paper size to
+   **2-3/7" × 1-1/7"** (62 × 29 mm). Set the same size under Printer properties → Advanced → Printing Defaults.
+2. Open the live site, sign in, and go to the **Weigh-in** tab.
+3. Set **Ticket format** to **DK-11209 62×29 mm die-cut** (saved on this laptop only). Leave other laptops on
+   **DK-22205 62×85 mm continuous** if they still print 62×85 mm tape.
+4. To print from the browser to the Windows driver, uncheck **Local print helper** (or leave it off if the helper is
+   not running). Click **Test print**.
+5. In the browser print dialog: printer **Brother QL-500**, paper **2-3/7" × 1-1/7"** (62 × 29 mm), **Margins: None**,
+   **Scale: 100%**, and turn **Headers and footers** off. Print. Chromium remembers these for the site.
+6. After printing, hold the label with the 62 mm side vertical; the logo should be at the top and the text upright.
+
+`--kiosk-printing` (the Chrome / Edge / Brave shortcut in step 6 above) can skip the print dialog and send the job
+straight to the **default printer** using those last-used settings. Set the dialog once without the flag first. This
+is not turned on by the website itself; add the flag to the browser shortcut if you want silent printing without the
+helper.
 
 ## Colors / theme
 

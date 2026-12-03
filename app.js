@@ -1180,8 +1180,21 @@ function printParticipantCard(p) {
     });
   }, 30);
 }
-// Weigh ticket: sized for a Brother QL-800 with 62mm continuous tape (see @page ticket in index.html), black only.
+// Weigh ticket: default is 62×85 mm DK-22205 continuous (see @page in printWeighTicketBrowser).
+// Ticket format is per-device (localStorage). 'dk11209' is the 62×29 mm die-cut portrait layout.
+function ticketFormat() { return LS.get('ift.ticketFormat', 'dk22205') === 'dk11209' ? 'dk11209' : 'dk22205'; }
+function setTicketFormat(v) {
+  LS.set('ift.ticketFormat', v === 'dk11209' ? 'dk11209' : 'dk22205');
+  if ($('ticketFormat')) $('ticketFormat').value = ticketFormat();
+}
+// Same shape as desktop CentralTime.FormatShort: "Dec 2, 8:42 PM" (no year).
+function formatShortWeighTime(d) {
+  const when = d ? new Date(d) : new Date();
+  if (isNaN(when.getTime())) return '';
+  return when.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
 function weighTicketHtml(p, c, { reprint = false, weigher = '', test = false } = {}) {
+  if (ticketFormat() === 'dk11209') return weighTicketHtmlDk11209(p, c, { reprint, weigher, test });
   const sp = S.species.find(s => s.id === c.species_id)?.name || (test ? 'TEST' : '');
   const when = c.weighed_at ? new Date(c.weighed_at) : new Date();
   const dt = when.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) + ' ' +
@@ -1200,6 +1213,121 @@ function weighTicketHtml(p, c, { reprint = false, weigher = '', test = false } =
       ${by ? `<div class="tk-by">${esc(by)}</div>` : ''}
       ${c.status === 'voided' ? '<div class="tk-void">VOIDED – does not count</div>' : ''}
     </div>`;
+}
+function weighTicketHtmlDk11209(p, c, { test = false } = {}) {
+  const sp = S.species.find(s => s.id === c.species_id)?.name || (test ? 'TEST' : '');
+  const no = test ? 'TEST' : (c.ticket_no ? '#' + c.ticket_no : '# pending');
+  const voided = c.status === 'voided'
+    ? '<div class="tk-void">VOIDED</div>' : '';
+  return `<div class="print-ticket print-ticket-dk11209">
+      <div class="tk-portrait">
+        <img src="assets/logo-ice-fish-fest.jpg" alt="" class="tk-logo">
+        ${voided}
+        <div class="tk-name tk-fit">${esc(p.display_name || '')}</div>
+        <div class="tk-species tk-fit">${esc(sp)}</div>
+        <div class="tk-weight tk-fit">${esc(formatLbs(c.weight_lbs))}</div>
+        <div class="tk-no tk-fit">${esc(no)}</div>
+        <div class="tk-when tk-fit">${esc(formatShortWeighTime(c.weighed_at))}</div>
+      </div>
+    </div>`;
+}
+// Shrink DK-11209 fields to the 23 mm column (condense slightly, then drop point size).
+// Names wrap only at spaces (max 3 lines), matching desktop RenderDk11209.
+function fitDk11209Ticket(root) {
+  const portrait = root && root.querySelector('.tk-portrait');
+  if (!portrait) return;
+  function fitWrapped(el, maxLines) {
+    if (!el) return;
+    const cs = getComputedStyle(el);
+    const max = el.clientWidth;
+    const start = parseFloat(cs.fontSize);
+    if (!max || !start) return;
+    const words = (el.textContent || '').trim().split(/\s+/).filter(Boolean);
+    function measureWidth(text, sizePx) {
+      const span = document.createElement('span');
+      span.style.cssText = 'position:absolute;left:-9999px;top:0;white-space:nowrap;font-weight:' + cs.fontWeight +
+        ';font-size:' + sizePx + 'px;font-family:' + cs.fontFamily;
+      span.textContent = text;
+      document.body.appendChild(span);
+      const w = span.getBoundingClientRect().width;
+      span.remove();
+      return w;
+    }
+    function wrap(sizePx, scaleX) {
+      const lines = [];
+      let line = '';
+      const fits = (s) => measureWidth(s, sizePx) * scaleX <= max + 0.5;
+      for (const w of words) {
+        const trial = line ? (line + ' ' + w) : w;
+        if (!line || fits(trial)) line = trial;
+        else { lines.push(line); line = w; }
+      }
+      if (line) lines.push(line);
+      const tooWide = lines.some((l) => !fits(l));
+      return { lines: lines.length ? lines : [''], tooWide };
+    }
+    let size = start, scaleX = 1, result = wrap(size, 1);
+    if (result.tooWide || result.lines.length > maxLines) { scaleX = 0.78; result = wrap(size, scaleX); }
+    const min = Math.max(7, start * 0.45);
+    while ((result.tooWide || result.lines.length > maxLines) && size > min) {
+      size -= 0.4;
+      result = wrap(size, 0.78);
+      scaleX = 0.78;
+    }
+    if (result.lines.length > maxLines) result = { lines: [(el.textContent || '').trim()], tooWide: true };
+    el.style.fontSize = size + 'px';
+    el.textContent = '';
+    result.lines.slice(0, maxLines).forEach((line) => {
+      const div = document.createElement('div');
+      div.className = 'tk-name-line';
+      div.textContent = line;
+      const need = max / Math.max(1, measureWidth(line, size));
+      if (need < 0.999) {
+        div.style.transformOrigin = 'center top';
+        div.style.transform = 'scaleX(' + Math.min(1, Math.max(need, 0.5)) + ')';
+      }
+      el.appendChild(div);
+    });
+  }
+  fitWrapped(portrait.querySelector('.tk-name'), 3);
+  fitWrapped(portrait.querySelector('.tk-species'), 2);
+  portrait.querySelectorAll('.tk-fit:not(.tk-name):not(.tk-species)').forEach((el) => {
+
+    const max = el.clientWidth;
+    if (!max) return;
+    el.style.transform = '';
+    el.style.transformOrigin = 'center top';
+    el.style.fontSize = '';
+    el.style.whiteSpace = 'nowrap';
+    const start = parseFloat(getComputedStyle(el).fontSize);
+    if (!start) return;
+    if (el.scrollWidth > max) {
+      const need = max / el.scrollWidth;
+      if (need >= 0.78) { el.style.transform = 'scaleX(' + need + ')'; return; }
+      el.style.transform = 'scaleX(0.78)';
+    }
+    let size = start;
+    const min = Math.max(7, start * 0.45);
+    while (el.scrollWidth * 0.78 > max + 0.5 && size > min) {
+      size -= 0.4;
+      el.style.fontSize = size + 'px';
+    }
+  });
+  // Keep the 62 mm portrait on one label if a long voided ticket still overflows.
+  let guard = 0;
+  while (portrait.scrollHeight > portrait.clientHeight + 1 && guard++ < 25) {
+    portrait.querySelectorAll('.tk-logo, .tk-void, .tk-fit, .tk-name-line').forEach((el) => {
+      if (el.classList.contains('tk-logo')) {
+        const w = parseFloat(getComputedStyle(el).width) || el.clientWidth;
+        if (w) el.style.width = (w * 0.96) + 'px';
+        el.style.marginBottom = '0.7mm';
+      } else {
+        const fs = parseFloat(getComputedStyle(el).fontSize);
+        if (fs) el.style.fontSize = (fs * 0.96) + 'px';
+        if (el.classList.contains('tk-void') || el.classList.contains('tk-fit')) el.style.marginBottom = '0.7mm';
+      }
+    });
+  }
 }
 function autoPrintOn() { return LS.get('ift.autoPrint', true) !== false; }
 function setAutoPrint(on) { LS.set('ift.autoPrint', !!on); }
@@ -1275,13 +1403,178 @@ async function ticketLogoDataUrl() {
   }
   return ticketLogoDataUrl.cache;
 }
+// Same thermal silhouette as desktop DrawThermalLogo: near-white paper is dropped, the rest is ink, then trimmed.
+async function ticketLogoThermalDataUrl() {
+  if (ticketLogoThermalDataUrl.cache !== undefined) return ticketLogoThermalDataUrl.cache;
+  try {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = 'assets/logo-ice-fish-fest.jpg';
+    await img.decode();
+    const src = document.createElement('canvas');
+    src.width = img.naturalWidth; src.height = img.naturalHeight;
+    const sctx = src.getContext('2d');
+    sctx.drawImage(img, 0, 0);
+    const data = sctx.getImageData(0, 0, src.width, src.height);
+    const d = data.data;
+    let x0 = src.width, y0 = src.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < src.height; y++)
+    for (let x = 0; x < src.width; x++) {
+      const i = (y * src.width + x) * 4;
+      const a = d[i + 3], luma = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+      if (a < 16 || luma >= 250) { d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = 255; continue; }
+      d[i] = d[i + 1] = d[i + 2] = 0; d[i + 3] = 255;
+      if (x < x0) x0 = x; if (y < y0) y0 = y;
+      if (x > x1) x1 = x; if (y > y1) y1 = y;
+    }
+    if (x1 < x0) { ticketLogoThermalDataUrl.cache = ''; return ticketLogoThermalDataUrl.cache; }
+    sctx.putImageData(data, 0, 0);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1;
+    const out = document.createElement('canvas');
+    out.width = w; out.height = h;
+    out.getContext('2d').drawImage(src, x0, y0, w, h, 0, 0, w, h);
+    ticketLogoThermalDataUrl.cache = out.toDataURL('image/png');
+  } catch (e) {
+    ticketLogoThermalDataUrl.cache = '';
+  }
+  return ticketLogoThermalDataUrl.cache;
+}
+async function applyDk11209Logo(root) {
+  const url = await ticketLogoThermalDataUrl();
+  if (!url || !root) return;
+  root.querySelectorAll('.print-ticket-dk11209 .tk-logo').forEach((img) => {
+    img.src = url;
+    img.classList.add('tk-thermal');
+    img.style.filter = 'none';
+  });
+}
 // 62 x 85 mm PDF of the same weigh ticket (for the local print helper).
+// DK-11209 uses a 62 x 29 mm landscape page with the portrait layout rotated 90° CCW.
 
 // Direct QL mode: a 300 dpi PNG of the same 62x85 mm ticket (732x1004 px, including
 // the 18-dot unprintable sides). The helper crops to 696 printable dots and builds
 // the Brother raster itself. This avoids bundling a PDF rasterizer.
 function ticketMmToPx(mm) { return mm * 300 / 25.4; }
+
+// Portrait 29×62 mm (as held), then 90° CCW onto a 62×29 mm landscape canvas — same
+// mapping as desktop ToPrintableRows. Padding is the driver's unprintable 35-dot
+// (29 mm axis) and 18-dot (62 mm axis) margins.
+async function renderDk11209Canvas(p, c, opts = {}) {
+  const mm = ticketMmToPx;
+  const pw = Math.round(mm(29)), ph = Math.round(mm(62));
+  const portrait = document.createElement('canvas');
+  portrait.width = pw; portrait.height = ph;
+  const ctx = portrait.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, pw, ph);
+  ctx.fillStyle = '#000000';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  const padX = mm(3), padY = mm(1.5);
+  const tw = pw - padX * 2, cx = pw / 2;
+  let y = padY;
+  function setFont(bold, sizePt) {
+    const pxSize = sizePt * (300 / 72);
+    ctx.font = (bold ? 'bold ' : 'normal ') + pxSize + 'px Helvetica, Arial, sans-serif';
+    return pxSize;
+  }
+  function metrics() {
+    const m = ctx.measureText('Hg');
+    const ascent = m.actualBoundingBoxAscent || (parseFloat(ctx.font) * 0.8);
+    const descent = m.actualBoundingBoxDescent || (parseFloat(ctx.font) * 0.2);
+    return { ascent, descent, size: ascent + descent };
+  }
+  function fitAndDraw(str, sizePt, leading) {
+    if (!str) return;
+    setFont(true, sizePt);
+    let scaleX = 1, size = sizePt * (300 / 72);
+    let w = ctx.measureText(str).width;
+    if (w > tw && tw > 0) {
+      const need = tw / w;
+      if (need >= 0.78) scaleX = need;
+      else { scaleX = 0.78; size *= need / 0.78; ctx.font = 'bold ' + size + 'px Helvetica, Arial, sans-serif'; }
+    }
+    const { ascent } = metrics();
+    y += ascent;
+    ctx.save();
+    ctx.translate(cx, y);
+    ctx.scale(scaleX, 1);
+    ctx.fillText(str, 0, 0);
+    ctx.restore();
+    y += size * (leading || 1.1) - ascent + 0;
+  }
+  function wrap(str, sizePt) {
+    setFont(true, sizePt);
+    const words = String(str || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const trial = line ? (line + ' ' + word) : word;
+      if (!line || ctx.measureText(trial).width <= tw) line = trial;
+      else { lines.push(line); line = word; }
+    }
+    if (line) lines.push(line);
+    return lines.length ? lines : [];
+  }
+  const sp = S.species.find(s => s.id === c.species_id)?.name || (opts.test ? 'TEST' : '');
+  const no = opts.test ? 'TEST' : (c.ticket_no ? '#' + c.ticket_no : '# pending');
+  const logo = await ticketLogoThermalDataUrl();
+  if (logo) {
+    const img = await new Promise((resolve) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => resolve(null);
+      i.src = logo;
+    });
+    if (img) {
+      const maxW = Math.min(tw, mm(22)), maxH = mm(11);
+      let lw = maxW, lh = lw * (img.height / img.width);
+      if (lh > maxH) { lh = maxH; lw = lh * (img.width / img.height); }
+      ctx.drawImage(img, cx - lw / 2, y, lw, lh);
+      y += lh + (c.status === 'voided' ? mm(1) : mm(1.5));
+    }
+  }
+  if (c.status === 'voided') {
+    const boxH = mm(4.2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#000000';
+    ctx.strokeRect(padX, y, tw, boxH);
+    setFont(true, 11);
+    const { ascent, descent } = metrics();
+    ctx.fillText('VOIDED', cx, y + (boxH + ascent - descent) / 2);
+    y += boxH + mm(0.85);
+  }
+  const name = String(p.display_name || '').trim();
+  let nameLines = wrap(name, 20);
+  if (nameLines.length > 3) nameLines = [name];
+  nameLines.slice(0, 3).forEach((line) => { fitAndDraw(line, 20, 1.08); });
+  y += mm(1.2);
+  let spLines = wrap(String(sp).toUpperCase(), 15);
+  if (spLines.length > 2) spLines = [String(sp).toUpperCase()];
+  spLines.slice(0, 2).forEach((line) => { fitAndDraw(line, 15, 1.1); });
+  y += mm(1.2);
+  fitAndDraw(formatLbs(c.weight_lbs), 24, 1.1);
+  y += mm(1.2);
+  fitAndDraw(no, 18, 1.1);
+  y += mm(1.2);
+  fitAndDraw(formatShortWeighTime(c.weighed_at), 13, 1.1);
+
+  const out = document.createElement('canvas');
+  out.width = ph; out.height = pw;
+  const octx = out.getContext('2d');
+  octx.translate(0, pw);
+  octx.rotate(-Math.PI / 2);
+  octx.drawImage(portrait, 0, 0);
+  return out;
+}
+
 async function weighTicketPng(p, c, opts = {}) {
+  if (ticketFormat() === 'dk11209') {
+    const canvas = await renderDk11209Canvas(p, c, opts);
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((b) => b ? resolve(b) : reject(new Error('could not render ticket PNG')), 'image/png');
+    });
+  }
   const W = Math.round(ticketMmToPx(62));
   const H = Math.round(ticketMmToPx(85));
   const canvas = document.createElement('canvas');
@@ -1374,6 +1667,12 @@ async function weighTicketPng(p, c, opts = {}) {
 async function weighTicketPdf(p, c, opts = {}) {
   const jsPDF = window.jspdf && window.jspdf.jsPDF;
   if (!jsPDF) throw new Error('jsPDF is not loaded');
+  if (ticketFormat() === 'dk11209') {
+    const canvas = await renderDk11209Canvas(p, c, opts);
+    const doc = new jsPDF({ unit: 'mm', format: [62, 29], orientation: 'landscape', compress: true });
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, 62, 29);
+    return doc.output('blob');
+  }
   const doc = new jsPDF({ unit: 'mm', format: [62, 85], orientation: 'portrait', compress: true });
   const sp = S.species.find(s => s.id === c.species_id)?.name || (opts.test ? 'TEST' : '');
   const when = c.weighed_at ? new Date(c.weighed_at) : new Date();
@@ -1479,7 +1778,7 @@ async function printWeighTicket(p, c, opts = {}) {
     const st = await helperStatus(true);
     if (helperIsReady(st)) {
       try {
-        if (st.mode === 'direct') {
+        if (st.mode === 'direct' && ticketFormat() !== 'dk11209') {
           const png = await weighTicketPng(p, c, opts);
           try {
             await sendToHelper(png, 'image/png');
@@ -1490,7 +1789,7 @@ async function printWeighTicket(p, c, opts = {}) {
           }
         } else {
           const pdf = await weighTicketPdf(p, c, opts);
-          await sendToHelper(pdf);
+          await sendToHelper(pdf, 'application/pdf', st.mode === 'direct' ? 'engine=windows' : '');
         }
         S.printCount = (S.printCount || 0) + 1;
         clearHelperPrintError();
@@ -1509,12 +1808,20 @@ async function printWeighTicket(p, c, opts = {}) {
 async function printWeighTicketBrowser(p, c, opts = {}) {
   const area = $('printArea');
   area.innerHTML = weighTicketHtml(p, c, opts);
+  if (ticketFormat() === 'dk11209') await applyDk11209Logo(area);
   await Promise.all([...area.querySelectorAll('img')].map(img => (img.decode ? img.decode() : Promise.resolve()).catch(() => {})));
+  if (ticketFormat() === 'dk11209') fitDk11209Ticket(area);
   S.printCount = (S.printCount || 0) + 1;
-  // Page size only while a ticket prints (badge cards keep their own setup): 62mm continuous tape, 2mm margins.
+  // Page size only while a ticket prints (badge cards keep their own setup).
   let pg = $('ticketPageCss');
   if (!pg) { pg = document.createElement('style'); pg.id = 'ticketPageCss'; document.head.appendChild(pg); }
-  pg.textContent = '@page { size: 62mm 85mm; margin: 2mm; } @media print { html, body { background: #fff !important; } body > *:not(#printArea) { display: none !important; } #printArea { position: static !important; } }';
+  const hide = '@media print { html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; } body > *:not(#printArea) { display: none !important; } #printArea { position: static !important; margin: 0; padding: 0; } }';
+  if (ticketFormat() === 'dk11209') {
+    pg.textContent = '@page { size: 62mm 29mm; margin: 0; } ' + hide +
+      ' @media print { html, body, #printArea { width: 62mm; height: 29mm; overflow: hidden; } }';
+  } else {
+    pg.textContent = '@page { size: 62mm 85mm; margin: 2mm; } ' + hide;
+  }
   doPrint();
   if (!S.keepTicketPage) pg.textContent = '';
   setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
@@ -2038,6 +2345,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('stationName').value = LS.get('ift.station', '') || '';
   if ($('autoPrint')) $('autoPrint').checked = autoPrintOn();
   if ($('usePrintHelper')) $('usePrintHelper').checked = usePrintHelper();
+  if ($('ticketFormat')) $('ticketFormat').value = ticketFormat();
   updateReprintBtn();
   renderConn();
   const { data } = await sb.auth.getSession();
