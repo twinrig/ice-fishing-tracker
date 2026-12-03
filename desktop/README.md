@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.4 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.5 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -110,10 +110,16 @@ at the same address; the printer handles one ticket at a time.
 **Default tickets** are 62×85 mm on **DK-22205 62 mm continuous** tape, with an automatic cut.
 
 **DK-11209 (62×29 mm die-cut address labels):** set Label / paper to **DK-11209**. The app then sends
-die-cut media (type 0x0B, width 62 mm, length 29 mm) and a compact landscape ticket (name, weight,
-ticket # / code, and a QR of the ticket code) that fits the 58.9×22.9 mm print area. Switch back to
-**Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in and need continuous tape —
-the app will refuse to print a card while DK-11209 is selected.
+die-cut media (type 0x0B, width 62 mm, length 29 mm) and a compact **portrait** ticket meant to be
+read with the 62 mm side vertical (29 mm wide × 62 mm tall): the Ice Fish Fest logo at the top
+(thresholded for thermal), then the angler's name (large), species, weight, ticket #, and a short
+weigh-in time (e.g. Dec 2, 8:42 PM), stacked, with the text horizontal. Station, badge, ticket code,
+QR, and the "WEIGH TICKET – REPRINT" line are omitted so the type can stay large. The portrait
+271×696 layout is rotated 90° counter-clockwise onto the 696×271 raster (feed is the short side).
+That matches a v0.2.4 print photographed with the 62 mm side vertical and the old text reading
+downward — same hold, now upright left to right. The calibration pattern and DK-22205 tickets are
+unchanged. Switch back to **Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in
+and need continuous tape — the app will refuse to print a card while DK-11209 is selected.
 
 A **Print calibration pattern** button in Settings (Direct mode only) sends a 696×271 test label
 (1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)

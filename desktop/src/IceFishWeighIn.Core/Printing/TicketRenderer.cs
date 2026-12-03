@@ -155,10 +155,29 @@ public static class TicketRenderer
         return data.ToArray();
     }
 
-    /// <summary>1-bit rows for the QL raster: crops the 732-dot tape to the 696 printable dots.</summary>
+    /// <summary>1-bit rows for the QL raster: crops a 732-dot tape image to the 696 printable dots.
+    /// A DK-11209 portrait ticket (271×696, as held) is rotated 90° counter-clockwise first so the
+    /// 696-dot head axis is the long side and the 271-dot feed axis is the short side. Calibration
+    /// (696×271) and DK-22205 (732×1004) are unchanged.</summary>
     public static List<bool[]> ToPrintableRows(SKBitmap bmp)
     {
-        var rows = new List<bool[]>(bmp.Height);
+        // Portrait DK-11209: dest(x,y) = src(W-1-y, x). On the v0.2.4 photo (62 mm side vertical,
+        // landscape text reading downward) that puts the top of this portrait at the top of the
+        // label and the text left-to-right across the 29 mm width.
+        if (bmp.Width == 271 && bmp.Height == QlRaster.PrintableDots)
+        {
+            int srcW = bmp.Width;
+            var rows = new List<bool[]>(srcW);
+            for (int y = 0; y < srcW; y++)
+            {
+                var row = new bool[QlRaster.PrintableDots];
+                for (int x = 0; x < QlRaster.PrintableDots; x++)
+                    row[x] = IsBlack(bmp.GetPixel(srcW - 1 - y, x));
+                rows.Add(row);
+            }
+            return rows;
+        }
+        var cropped = new List<bool[]>(bmp.Height);
         int w = bmp.Width;
         for (int y = 0; y < bmp.Height; y++)
         {
@@ -168,9 +187,9 @@ public static class TicketRenderer
                 int sx = w == QlRaster.PrintableDots ? x : Math.Min(w - 1, (x + QlRaster.UnprintableSide) * w / QlRaster.TapeWidthDots);
                 row[x] = IsBlack(bmp.GetPixel(sx, y));
             }
-            rows.Add(row);
+            cropped.Add(row);
         }
-        return rows;
+        return cropped;
     }
 
     /// <summary>Same threshold as the Go helper (16-bit premultiplied Rec.601 luma below 0x8000; mostly
@@ -184,105 +203,141 @@ public static class TicketRenderer
         return y < 0x8000;
     }
 
-    /// <summary>Compact landscape ticket for DK-11209 (print area 58.9 × 22.9 mm = 732 × 271 including
-    /// the 18-dot unprintable sides, which ToPrintableRows crops). Angler, weight, ticket # / code, and a
-    /// QR of the ticket code, sized to fit the short 29 mm feed length. No logo — it wouldn't fit.</summary>
+    /// <summary>Portrait weigh ticket for DK-11209, drawn as held: 29 mm wide × 62 mm tall
+    /// (271×696 printable dots). Logo at the top, then name, species, weight, ticket #, and a short
+    /// weigh-in time, stacked, with text horizontal. <see cref="ToPrintableRows"/> rotates this 90°
+    /// counter-clockwise onto the 696 (head) × 271 (feed) raster. That rotation was taken from the
+    /// v0.2.4 print photographed with the 62 mm side vertical and the old landscape text reading
+    /// downward — the same hold, now with the text upright left to right. Calibration and DK-22205
+    /// are not rotated.</summary>
     public static SKBitmap RenderDk11209(TicketData d)
     {
-        const int w = Width, h = 271; // print-area length for DK-11209 (696×271 after side crop)
+        const int w = 271, h = QlRaster.PrintableDots; // 29 mm × 62 mm as held
         var bmp = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
         using var c = new SKCanvas(bmp);
         c.Clear(SKColors.White);
-        float left = QlRaster.UnprintableSide + 6, right = w - QlRaster.UnprintableSide - 6;
-        const int qrSize = 118;
-        float qrX = left, qrY = 16;
-        if (!string.IsNullOrEmpty(d.Code))
-        {
-            var qr = BadgeRenderer.Qr(d.Code);
-            int cell = Math.Max(3, qrSize / qr.Width);
-            float qw = qr.Width * cell, qx = qrX + (qrSize - qw) / 2, qy = qrY + (qrSize - qw) / 2;
-            using var ink = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill };
-            for (int row = 0; row < qr.Height; row++)
-                for (int col = 0; col < qr.Width; col++)
-                    if (qr[col, row]) c.DrawRect(qx + col * cell, qy + row * cell, cell, cell, ink);
-        }
-        float tx = left + qrSize + 12, tw = right - tx;
+        const int pad = 14;
+        bool voided = d.Voided;
+        float left = pad, right = w - pad, tw = right - left, cx = w / 2f;
+        float y = pad;
 
-        (SKPaint paint, float width) Make(string s, bool bold, double pt, bool mono = false)
+        if (Logo.Value is { } logo)
         {
-            var paint = new SKPaint
-            {
-                Color = SKColors.Black, IsAntialias = true, Typeface = Face(bold, mono),
-                TextSize = (float)(pt * 300 / 72), TextAlign = SKTextAlign.Left,
-            };
-            return (paint, paint.MeasureText(s));
+            var (_, lh) = DrawThermalLogo(c, logo, left + (tw - Math.Min(tw, 240)) / 2f, y, maxW: Math.Min(tw, 240), maxH: 130);
+            y += lh + (voided ? 12 : 18);
         }
-        void Draw(string s, bool bold, double pt, float x, float baseline, SKTextAlign align = SKTextAlign.Left, bool mono = false, float? max = null)
+        if (voided)
         {
-            var (paint, mw) = Make(s, bold, pt, mono);
-            using (paint)
+            using var box = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
+            c.DrawRect(left, y, tw, 40, box);
+            using var vp = Make(true, 13);
+            c.DrawText("VOIDED", cx, y + 20 + (Ascent(vp) - Descent(vp)) / 2, vp);
+            y += 40 + 10;
+        }
+
+        SKPaint Make(bool bold, double pt) => new()
+        {
+            Color = SKColors.Black, IsAntialias = true, Typeface = Face(bold),
+            TextSize = (float)(pt * 300 / 72), TextAlign = SKTextAlign.Center,
+        };
+        static float Ascent(SKPaint p) => -p.FontMetrics.Ascent;
+        static float Descent(SKPaint p) => p.FontMetrics.Descent;
+
+        void Line(SKPaint paint, string s, float leading = 1.1f, float extraAfter = 0)
+        {
+            if (string.IsNullOrEmpty(s)) return;
+            float savedSize = paint.TextSize, savedScale = paint.TextScaleX;
+            var mw = paint.MeasureText(s);
+            if (mw > tw && tw > 0)
             {
-                paint.TextAlign = align;
-                var limit = max ?? (align == SKTextAlign.Left ? right - x : x - left);
-                if (mw > limit && limit > 0) paint.TextSize *= limit / mw;
-                c.DrawText(s, x, baseline, paint);
+                // Prefer slightly condensed, taller glyphs over shrinking the point size on a 29 mm width.
+                const float minScaleX = 0.78f;
+                float need = tw / mw;
+                if (need >= minScaleX) paint.TextScaleX = need;
+                else { paint.TextScaleX = minScaleX; paint.TextSize *= need / minScaleX; }
             }
+            y += Ascent(paint);
+            c.DrawText(s, cx, y, paint);
+            y += paint.TextSize * leading - Ascent(paint) + extraAfter;
+            paint.TextSize = savedSize;
+            paint.TextScaleX = savedScale;
         }
-        List<string> Wrap(string s, bool bold, double pt, float maxW)
+        List<string> Wrap(string s, SKPaint paint)
         {
-            using var paint = new SKPaint { Typeface = Face(bold), TextSize = (float)(pt * 300 / 72) };
             var lines = new List<string>(); var line = "";
             foreach (var word in s.Split(' ', StringSplitOptions.RemoveEmptyEntries))
             {
                 var trial = line.Length == 0 ? word : line + " " + word;
-                if (line.Length == 0 || paint.MeasureText(trial) <= maxW) line = trial;
+                if (line.Length == 0 || paint.MeasureText(trial) <= tw) line = trial;
                 else { lines.Add(line); line = word; }
             }
             if (line.Length > 0) lines.Add(line);
             return lines.Count > 0 ? lines : [""];
         }
 
-        var title = d.Test ? "TEST PRINT" : "WEIGH TICKET" + (d.Reprint ? " – REPRINT" : "");
-        Draw(d.EventName, true, 7, tx, 28, max: tw * 0.62f);
-        Draw(title, true, 7, right, 28, SKTextAlign.Right, max: tw * 0.36f);
-
-        const double namePt = 13;
-        var nameLines = Wrap(d.AnglerName, true, namePt, tw);
-        if (nameLines.Count > 2) { nameLines = [d.AnglerName]; } // shrink-to-fit one line if very long
-        float nameSize = (float)(namePt * 300 / 72); // ~54
-        float nameTop = 48;
-        for (int i = 0; i < nameLines.Count && i < 2; i++)
-            Draw(nameLines[i], true, nameLines.Count > 1 ? 11 : namePt, tx, nameTop + nameSize + i * (nameSize + 4), max: tw);
-
-        float infoY = nameTop + (nameLines.Count > 1 ? 2 : 1) * (nameSize + 4) + nameSize + 8;
-        var no = d.TicketNo is int n && !d.Test ? $"#{n}" : d.Test ? "TEST" : "# pending";
-        var ticket = $"{no}  {d.Code}";
+        var name = (d.AnglerName ?? "").Trim();
         var species = d.Species.Length > 0 ? d.Species.ToUpperInvariant() : "";
         var weight = Codes.FormatLbs(d.WeightLbs);
-        var rightText = string.IsNullOrEmpty(species) ? weight : species + "  " + weight;
-        var (wp, ww) = Make(rightText, true, 13);
-        wp.Dispose();
-        float weightMax = Math.Min(ww, tw * 0.48f);
-        Draw(rightText, true, 13, right, infoY, SKTextAlign.Right, max: weightMax);
-        Draw(ticket, true, 10, tx, infoY, mono: true, max: tw - weightMax - 16);
+        var no = d.Test ? "TEST" : d.TicketNo is int n ? $"#{n}" : "# pending";
+        var when = CentralTime.FormatShort(d.WeighedAt);
 
-        var by = string.Join(" • ", new[]
-        {
-            string.IsNullOrEmpty(d.Badge) ? null : "Badge " + d.Badge + (string.IsNullOrEmpty(d.AgeGroup) ? "" : " • " + d.AgeGroup),
-            CentralTime.Format(d.WeighedAt),
-            string.IsNullOrWhiteSpace(d.Station) ? null : "Station " + d.Station,
-            string.IsNullOrWhiteSpace(d.Weigher) ? null : d.Weigher,
-        }.Where(x => x != null));
-        float footY = Math.Min(infoY + 36, d.Voided ? h - 48 : h - 14);
-        if (by.Length > 0) Draw(by, false, 6.5, tx, footY, max: tw);
+        using var namePaint = Make(true, 20);
+        var nameLines = name.Length == 0 ? new List<string>() : Wrap(name, namePaint);
+        if (nameLines.Count > 3) nameLines = [name]; // shrink-to-fit one line if very long
+        using var speciesPaint = Make(true, 15);
+        using var weightPaint = Make(true, 24);
+        using var noPaint = Make(true, 18);
+        using var timePaint = Make(true, 13);
 
-        if (d.Voided)
-        {
-            using var box = new SKPaint { Color = SKColors.Black, Style = SKPaintStyle.Stroke, StrokeWidth = 2 };
-            c.DrawRect(left, h - 34, right - left, 26, box);
-            Draw("VOIDED – does not count", true, 9, (left + right) / 2, h - 15, SKTextAlign.Center);
-        }
+        const float gap = 14;
+        foreach (var line in nameLines.Take(3))
+            Line(namePaint, line, leading: 1.08f);
+        y += gap;
+        Line(speciesPaint, species);
+        y += gap;
+        Line(weightPaint, weight);
+        y += gap;
+        Line(noPaint, no);
+        y += 14;
+        Line(timePaint, when);
+
         return bmp;
+    }
+
+    /// <summary>Draws <paramref name="logo"/> as a solid black thermal silhouette (near-white paper is
+    /// dropped; everything else is ink), trimmed and fitted into the box. Returns the drawn size.</summary>
+    static (float W, float H) DrawThermalLogo(SKCanvas c, SKBitmap logo, float x, float y, float maxW, float maxH)
+    {
+        int srcW = logo.Width, srcH = logo.Height;
+        int x0 = srcW, y0 = srcH, x1 = -1, y1 = -1;
+        for (int sy = 0; sy < srcH; sy++)
+        for (int sx = 0; sx < srcW; sx++)
+        {
+            var p = logo.GetPixel(sx, sy);
+            if (p.Alpha < 16) continue;
+            int luma = (p.Red * 299 + p.Green * 587 + p.Blue * 114) / 1000;
+            if (luma >= 250) continue;
+            if (sx < x0) x0 = sx; if (sy < y0) y0 = sy;
+            if (sx > x1) x1 = sx; if (sy > y1) y1 = sy;
+        }
+        if (x1 < x0) return (0, 0);
+        int tw = x1 - x0 + 1, th = y1 - y0 + 1;
+        float scale = Math.Min(maxW / tw, maxH / th);
+        int dw = Math.Max(1, (int)Math.Round(tw * scale)), dh = Math.Max(1, (int)Math.Round(th * scale));
+        using var outBmp = new SKBitmap(dw, dh, SKColorType.Rgba8888, SKAlphaType.Premul);
+        outBmp.Erase(SKColors.Transparent);
+        for (int dy = 0; dy < dh; dy++)
+        for (int dx = 0; dx < dw; dx++)
+        {
+            int sx = x0 + Math.Min(tw - 1, dx * tw / dw);
+            int sy = y0 + Math.Min(th - 1, dy * th / dh);
+            var p = logo.GetPixel(sx, sy);
+            if (p.Alpha < 16) continue;
+            int luma = (p.Red * 299 + p.Green * 587 + p.Blue * 114) / 1000;
+            if (luma < 240) outBmp.SetPixel(dx, dy, SKColors.Black);
+        }
+        c.DrawBitmap(outBmp, x, y);
+        return (dw, dh);
     }
 
     /// <summary>696×271 calibration pattern for DK-11209: a 1-dot border around the printable

@@ -176,4 +176,7 @@ public static class CentralTime
         ToCentral(t).ToString("MMM d, yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture) + " " + Abbrev(t);
     public static string FormatTime(DateTimeOffset t) =>
         ToCentral(t).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>e.g. "Dec 2, 8:42 PM" — short weigh-in time for the compact DK-11209 ticket.</summary>
+    public static string FormatShort(DateTimeOffset t) =>
+        ToCentral(t).ToString("MMM d, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
 }

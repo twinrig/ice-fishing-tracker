@@ -92,21 +92,17 @@ public class Dk11209Tests
     }
 
     [Fact]
-    public void CompactTicketDimensionsAndQr()
+    public void CompactTicketIsPortraitWithLogoAndReducedFields()
     {
-        var d = TicketData.From(
-            new Catch { Id = Guid.Parse("abcdef12-0000-0000-0000-000000000000"), WeightLbs = 4.56m, TicketNo = 17, WeighedAt = DateTimeOffset.Parse("2026-02-07T15:00:00Z"), Station = "A" },
-            new Participant { DisplayName = "Christopher Hammer", ParticipantCode = "2026_00042", AgeGroup = "Teenage 13 to 17" },
-            new Species { Name = "Walleye" },
-            new Tournament { Name = "Ice Fish Fest 2026" },
-            "Chris", reprint: false);
+        var d = SampleTicket();
         using var bmp = TicketRenderer.Render(d, QlMedia.Dk11209);
-        Assert.Equal((732, 271), (bmp.Width, bmp.Height));
+        Assert.Equal((271, 696), (bmp.Width, bmp.Height));
         var rows = TicketRenderer.ToPrintableRows(bmp);
         Assert.Equal(271, rows.Count);
         Assert.All(rows, r => Assert.Equal(696, r.Length));
-        Assert.Contains(rows.SelectMany(r => r), ink => ink); // not a blank label
+        Assert.Contains(rows.SelectMany(r => r), ink => ink);
 
+        // No QR (the compact ticket no longer encodes the ticket code).
         var lum = new byte[bmp.Width * bmp.Height];
         for (int y = 0; y < bmp.Height; y++)
             for (int x = 0; x < bmp.Width; x++)
@@ -115,7 +111,63 @@ public class Dk11209Tests
         var qr = new ZXing.QrCode.QRCodeReader().decode(
             new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)),
             new Dictionary<ZXing.DecodeHintType, object> { [ZXing.DecodeHintType.TRY_HARDER] = true });
-        Assert.Equal("ABCDEF12", qr?.Text);
+        Assert.Null(qr);
+
+        // As held (portrait) the logo is at the top; after the 90° CCW pack that is the left of the raster
+        // (head axis), which is the top of the label when the 62 mm side is vertical.
+        int topInk = 0, restInk = 0;
+        for (int y = 0; y < 696; y++)
+        for (int x = 0; x < 271; x++)
+        {
+            if (!TicketRenderer.IsBlack(bmp.GetPixel(x, y))) continue;
+            if (y < 180) topInk++;
+            else restInk++;
+        }
+        Assert.True(topInk > 200, $"expected the thresholded logo at the top of the portrait (ink={topInk})");
+        Assert.True(restInk > 200, "expected the name / details stacked below the logo");
+
+        int leftInk = 0, midInk = 0, rightInk = 0;
+        for (int y = 0; y < 271; y++)
+        for (int x = 0; x < 696; x++)
+        {
+            if (!rows[y][x]) continue;
+            if (x < 230) leftInk++;
+            else if (x > 450) rightInk++;
+            else midInk++;
+        }
+        Assert.True(leftInk > 200, $"90° CCW should put the logo at raster x=0 (left/top), ink={leftInk}");
+        Assert.True(midInk + rightInk > 200, "name / details should occupy the rest of the 62 mm axis");
+
+        // Station, badge, weigher, ticket code, reprint mark, event name, and age group are omitted.
+        using var same = TicketRenderer.Render(d with
+        {
+            EventName = "Other Derby", Code = "FFFFFFFF", Badge = "9999_99999",
+            AgeGroup = "Adult", Station = "Z", Weigher = "Pat", Reprint = true,
+        }, QlMedia.Dk11209);
+        Assert.True(PixelsEqual(bmp, same));
+
+        using var renamed = TicketRenderer.Render(d with { AnglerName = "Jessica Davis" }, QlMedia.Dk11209);
+        using var reweighed = TicketRenderer.Render(d with { WeightLbs = 1.50m }, QlMedia.Dk11209);
+        using var retimed = TicketRenderer.Render(d with { WeighedAt = d.WeighedAt.AddHours(2) }, QlMedia.Dk11209);
+        using var renumbered = TicketRenderer.Render(d with { TicketNo = 21 }, QlMedia.Dk11209);
+        using var respecied = TicketRenderer.Render(d with { Species = "Northern" }, QlMedia.Dk11209);
+        Assert.False(PixelsEqual(bmp, renamed));
+        Assert.False(PixelsEqual(bmp, reweighed));
+        Assert.False(PixelsEqual(bmp, retimed));
+        Assert.False(PixelsEqual(bmp, renumbered));
+        Assert.False(PixelsEqual(bmp, respecied));
+
+        // The render is the upright portrait (as held); ToPrintableRows maps it 90° CCW onto the raster.
+        Assert.True(bmp.Height > bmp.Width);
+    }
+
+    static bool PixelsEqual(SKBitmap a, SKBitmap b)
+    {
+        if (a.Width != b.Width || a.Height != b.Height) return false;
+        for (int y = 0; y < a.Height; y++)
+            for (int x = 0; x < a.Width; x++)
+                if (a.GetPixel(x, y) != b.GetPixel(x, y)) return false;
+        return true;
     }
 
     static TicketData SampleTicket() => TicketData.From(
@@ -127,7 +179,8 @@ public class Dk11209Tests
 
     /// <summary>v0.2.1's printed DK-11209 label only showed a mirrored crop of the left ~271 dots
     /// (the print-area *length*), with the right ~65% blank. This locks that the job we send is a
-    /// full 696×271 landscape ticket — render → raster → decode must fill the width.</summary>
+    /// full 696×271 raster (the 271×696 portrait ticket rotated 90° CCW) — render → raster → decode
+    /// must fill the head-axis width.</summary>
     [Theory]
     [InlineData("QL-800")]
     [InlineData("QL-1060N")]
@@ -136,7 +189,7 @@ public class Dk11209Tests
         var model = QlRaster.ResolveModel(modelName);
         var d = SampleTicket();
         using var bmp = TicketRenderer.Render(d, QlMedia.Dk11209);
-        Assert.Equal((732, 271), (bmp.Width, bmp.Height));
+        Assert.Equal((271, 696), (bmp.Width, bmp.Height));
         var source = TicketRenderer.ToPrintableRows(bmp);
         Assert.Equal(271, source.Count);
         var job = QlRaster.BuildJob(model, source, QlMedia.Dk11209);
@@ -163,15 +216,8 @@ public class Dk11209Tests
         Assert.True(maxX > 500 && inkRight > 0,
             $"content stops at x={maxX} (right-half ink={inkRight}); v0.2.1's misprint was clipped around x=271");
 
-        var lum = new byte[QlRaster.PrintableDots * decoded.Count];
-        for (int y = 0; y < decoded.Count; y++)
-            for (int x = 0; x < QlRaster.PrintableDots; x++)
-                lum[y * QlRaster.PrintableDots + x] = decoded[y][x] ? (byte)0 : (byte)255;
-        var src = new ZXing.RGBLuminanceSource(lum, QlRaster.PrintableDots, decoded.Count, ZXing.RGBLuminanceSource.BitmapFormat.Gray8);
-        var qr = new ZXing.QrCode.QRCodeReader().decode(
-            new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)),
-            new Dictionary<ZXing.DecodeHintType, object> { [ZXing.DecodeHintType.TRY_HARDER] = true });
-        Assert.Equal("ABCDEF12", qr?.Text);
+        // Layout is still a full-width landscape job (logo on the left, name/details to the right).
+        // No QR on this ticket.
     }
 
     [Fact]

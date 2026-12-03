@@ -50,8 +50,10 @@ public class CoreTests
     {
         var t = new DateTimeOffset(2026, 11, 30, 10, 46, 0, TimeSpan.Zero);
         Assert.Equal("Nov 30, 2026 4:46 AM CST", CentralTime.Format(t));
+        Assert.Equal("Nov 30, 4:46 AM", CentralTime.FormatShort(t));
         var summer = new DateTimeOffset(2026, 7, 4, 17, 0, 0, TimeSpan.Zero);
         Assert.Equal("Jul 4, 2026 12:00 PM CDT", CentralTime.Format(summer));
+        Assert.Equal("Jul 4, 12:00 PM", CentralTime.FormatShort(summer));
     }
 
     [Fact]
