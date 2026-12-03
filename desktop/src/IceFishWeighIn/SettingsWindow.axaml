@@ -9,7 +9,7 @@
 
     <TextBlock Text="Printing" FontWeight="SemiBold" Margin="0,8,0,0" />
     <ComboBox x:Name="ModeBox" HorizontalAlignment="Stretch">
-      <ComboBoxItem Content="Direct – Brother QL-800 / QL-1060N (fastest)" Tag="Direct" />
+      <ComboBoxItem Content="Direct – Brother QL-800 / QL-500 / QL-1060N (fastest)" Tag="Direct" />
       <ComboBoxItem Content="Windows printer driver (e.g. MFC-J5010DW inkjet)" Tag="Windows" />
       <ComboBoxItem Content="Off – don't print" Tag="Off" />
     </ComboBox>
@@ -23,6 +23,7 @@
       <TextBlock Text="Model" />
       <ComboBox x:Name="ModelBox" HorizontalAlignment="Stretch">
         <ComboBoxItem Content="QL-800 (also QL-810W / 810Wc / 820NWB)" Tag="QL-800" />
+        <ComboBoxItem Content="QL-500 (also QL-550)" Tag="QL-500" />
         <ComboBoxItem Content="QL-1060N" Tag="QL-1060N" />
       </ComboBox>
       <StackPanel x:Name="Advanced1060Panel" Spacing="6">

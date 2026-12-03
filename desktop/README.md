@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.5 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.6 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -89,7 +89,7 @@ Open **Settings** (top right). Everything is saved in `%LOCALAPPDATA%\IceFishWei
 | Printing | **Direct** (Brother QL, fastest) · **Windows printer driver** (any printer, e.g. the MFC inkjet) · **Off** |
 | Windows printer name | Exactly as in Windows **Settings → Bluetooth & devices → Printers & scanners** |
 | Connection (Direct) | `usb` = send through the Windows queue named above · `tcp://IP:9100` = network QL-1060N |
-| Model (Direct) | `QL-800` (also QL-810W/810Wc/820NWB) or `QL-1060N` |
+| Model (Direct) | `QL-800` (also QL-810W/810Wc/820NWB), `QL-500` (also QL-550), or `QL-1060N` |
 | Label / paper | `Letter` = ticket at actual size, top-left of a letter page (inkjet) · `Label` = 62 mm continuous **DK-22205**, 62×85 mm ticket · **DK-11209** = 62×29 mm die-cut address label. Direct (QL raster) uses Label or DK-11209; Letter is treated as DK-22205. The loaded roll must match, or the QL flashes red. |
 
 Use **Test print** in Settings to check before the first fish.
@@ -100,6 +100,10 @@ printer = `Brother MFC-J5010DW Printer`, Paper = Letter.
 **QL-800 on USB (fastest):** install the Brother QL-800 driver, load **DK-22205 62 mm continuous** tape,
 turn Editor Lite off. Printing = Direct, printer = `Brother QL-800` (the exact queue name),
 Connection = `usb`, Model = `QL-800`.
+
+**QL-500 / QL-550 on USB:** same as the QL-800, with printer = the exact queue name (e.g. `Brother QL-500`)
+and Model = `QL-500`. The 720-pin pack is the same 12+696+12 table, but the row is mirrored by default
+(a v0.2.5 print that used the QL-800 model came out mirrored on this printer).
 
 **QL-1060N on USB:** same as above with the QL-1060N driver, printer = its queue name, Model = `QL-1060N`.
 
@@ -130,7 +134,7 @@ DK-11209). A v0.2.2 calibration print on this QL-1060N showed the media at the o
 1296-pin head (pins 56–751). A v0.2.3 print with left margin 56 and **Mirror horizontally** on filled
 the label correctly with unmirrored text, so the 1060N head row is reversed. The app therefore packs
 56+696+544, mirrored, by default — including DK-22205 continuous and tickets/badge cards. QL-800 stays
-12+696+12, unmirrored. Settings has two Advanced (QL-1060N) options — **Raster left margin (pins)**
+12+696+12, unmirrored; QL-500 uses the same pin table with the row mirrored. Settings has two Advanced (QL-1060N) options — **Raster left margin (pins)**
 (default 56) and **Mirror horizontally** (default on). Existing settings.json files that lack those
 keys get the same defaults; an explicit saved value is kept.
 

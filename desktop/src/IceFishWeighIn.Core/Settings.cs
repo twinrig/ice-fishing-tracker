@@ -8,13 +8,13 @@ public enum PrintMode { Direct, Windows, Off }
 public sealed class StationSettings
 {
     public string Station { get; set; } = "";
-    /// <summary>Direct = Brother QL raster (QL-800 / QL-1060N). Windows = normal printer driver (e.g. MFC-J5010DW). Off = no printing.</summary>
+    /// <summary>Direct = Brother QL raster (QL-800 / QL-500 / QL-1060N). Windows = normal printer driver (e.g. MFC-J5010DW). Off = no printing.</summary>
     public PrintMode PrintMode { get; set; } = PrintMode.Windows;
     /// <summary>Exact Windows printer name (Settings → Printers &amp; scanners). Used by Windows mode and by Direct mode with target "usb".</summary>
     public string Printer { get; set; } = "Brother MFC-J5010DW Printer";
     /// <summary>Direct mode: "usb" (RAW through the Windows queue named in Printer) or "tcp://IP:9100".</summary>
     public string DirectTarget { get; set; } = "usb";
-    /// <summary>Direct mode: QL-800 or QL-1060N.</summary>
+    /// <summary>Direct mode: QL-800, QL-500, or QL-1060N.</summary>
     public string DirectModel { get; set; } = "QL-800";
     /// <summary>QL-1060N Direct only: pin index where the 696-dot image starts on the 1296-pin head.
     /// Null (or a missing settings.json key) uses 56. The official manual lists 544.</summary>

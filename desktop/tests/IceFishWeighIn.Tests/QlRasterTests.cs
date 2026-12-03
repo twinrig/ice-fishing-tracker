@@ -89,6 +89,11 @@ public class QlRasterTests
     [InlineData("Brother QL-800", "QL-800")]
     [InlineData("QL-810Wc", "QL-800")]
     [InlineData("Brother QL-820NWB", "QL-800")]
+    [InlineData("QL-500", "QL-500")]
+    [InlineData("QL500", "QL-500")]
+    [InlineData("Brother QL-500", "QL-500")]
+    [InlineData("QL-550", "QL-500")]
+    [InlineData("QL550", "QL-500")]
     [InlineData("Brother QL-1060N Printer", "QL-1060N")]
     [InlineData("ql 1050", "QL-1060N")]
     public void ResolveModel(string name, string want) => Assert.Equal(want, QlRaster.ResolveModel(name).Name);
@@ -102,6 +107,44 @@ public class QlRasterTests
         Assert.Equal(ManualTableQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid(), pack));
         Assert.Equal(12, QlRaster.QL800.LeftPins); // QL-800 pin table is unchanged
         Assert.Equal(12, QlRaster.QL800.RightPins);
+    }
+
+    [Fact]
+    public void QL500JobIsQL800JobWithMirroredRows()
+    {
+        Assert.Equal((12, 12, 90, 400), (QlRaster.QL500.LeftPins, QlRaster.QL500.RightPins, QlRaster.QL500.BytesPerRow, QlRaster.QL500.InvalidateBytes));
+        Assert.True(QlRaster.QL500.Mirror);
+        Assert.False(QlRaster.QL800.Mirror);
+        Assert.True(QlRaster.QL1060N.Mirror);
+
+        var print = new bool[696];
+        print[0] = print[17] = print[695] = true;
+        var packed800 = QlRaster.PackRow(QlRaster.QL800, print);
+        var packed500 = QlRaster.PackRow(QlRaster.QL500, print);
+        var packed800Mirrored = QlRaster.PackRow(QlRaster.QL800, print, new QlPack(12, Mirror: true));
+        Assert.Equal(packed800Mirrored, packed500);
+        Assert.NotEqual(packed800, packed500);
+        // Solid rows are symmetric, so the official QL-800 solid line is also the QL-500 solid line.
+        Assert.Equal(OfficialQL800SolidRow(), QlRaster.PackRow(QlRaster.QL500, Solid()));
+
+        var job800 = QlRaster.BuildJob(QlRaster.QL800, [print]);
+        var job500 = QlRaster.BuildJob(QlRaster.QL500, [print]);
+        Assert.Equal(job800.Length, job500.Length);
+        var prefix = new byte[] { 0x67, 0x00, 90 };
+        int g800 = job800.AsSpan().IndexOf(prefix);
+        int g500 = job500.AsSpan().IndexOf(prefix);
+        Assert.Equal(g800, g500);
+        Assert.Equal(job800[..g800], job500[..g500]); // identical command header (no compression command)
+        Assert.Equal(packed500, job500[(g500 + 3)..(g500 + 3 + 90)]);
+        Assert.Equal(packed800, job800[(g800 + 3)..(g800 + 3 + 90)]);
+        Assert.Equal(0x1A, job500[^1]);
+        Assert.Equal(print, QlRaster.DecodePrintableRows(QlRaster.QL500, job500)[0]);
+
+        // Settings overrides for the 1060N do not change QL-500 (model default: mirror on).
+        var s = new IceFishWeighIn.Core.StationSettings { Ql1060nLeftPins = 544, Ql1060nMirror = false };
+        Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL500, s));
+        Assert.True(QlPack.For(QlRaster.QL500, s).ResolveMirror(QlRaster.QL500));
+        Assert.False(QlPack.For(QlRaster.QL800, s).ResolveMirror(QlRaster.QL800));
     }
 
     [Fact]

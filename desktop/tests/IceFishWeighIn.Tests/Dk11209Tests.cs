@@ -36,6 +36,7 @@ public class Dk11209Tests
 
     [Theory]
     [InlineData("QL-800")]
+    [InlineData("QL-500")]
     [InlineData("QL-1060N")]
     public void DieCutHeaderMatchesManual(string modelName)
     {
@@ -45,7 +46,7 @@ public class Dk11209Tests
 
         // Pin layout for 62×29 die-cut is the same as 62 mm continuous (manual tables).
         Assert.Equal(QlRaster.PrintableDots, 696);
-        if (model.Name == "QL-800") Assert.Equal((12, 12, 90), (model.LeftPins, model.RightPins, model.BytesPerRow));
+        if (model.Name is "QL-800" or "QL-500") Assert.Equal((12, 12, 90), (model.LeftPins, model.RightPins, model.BytesPerRow));
         else Assert.Equal((56, 544, 162), (model.LeftPins, model.RightPins, model.BytesPerRow));
 
         int p = job.AsSpan().IndexOf(new byte[] { 0x1B, 0x69, 0x7A });
@@ -183,6 +184,7 @@ public class Dk11209Tests
     /// must fill the head-axis width.</summary>
     [Theory]
     [InlineData("QL-800")]
+    [InlineData("QL-500")]
     [InlineData("QL-1060N")]
     public void DieCutJobDecodesToFullWidth(string modelName)
     {
@@ -391,6 +393,8 @@ public class Dk11209Tests
         Assert.Equal(544, QlPack.For(QlRaster.QL1060N, s).ResolveLeft(QlRaster.QL1060N));
         Assert.False(QlPack.For(QlRaster.QL1060N, s).ResolveMirror(QlRaster.QL1060N));
         Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL800, s)); // 800 ignores these
+        Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL500, s)); // 500 ignores these, keeps model mirror
+        Assert.True(QlPack.For(QlRaster.QL500, s).ResolveMirror(QlRaster.QL500));
         // A fresh settings object (and a settings.json that lacks the keys) gets 56 + mirror on.
         var fresh = QlPack.For(QlRaster.QL1060N, new StationSettings());
         Assert.Equal(56, fresh.ResolveLeft(QlRaster.QL1060N));

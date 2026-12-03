@@ -13,8 +13,9 @@ public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int Rig
 
 /// <summary>Per-job pin placement on the print head. Null <see cref="LeftPins"/> or
 /// <see cref="Mirror"/> fall back to the model default. QL-800 should leave this at
-/// <see cref="Default"/> (12+696+12, no mirror). QL-1060N defaults to 56+696+544 with the row
-/// mirrored (hardware-verified on DK-11209 in v0.2.3).</summary>
+/// <see cref="Default"/> so each model applies its own pin map and mirror default. QL-800 is
+/// 12+696+12, unmirrored. QL-500 is the same pin map with the row mirrored (hardware-verified on
+/// a QL-500 / DK-11209 in v0.2.5). QL-1060N defaults to 56+696+544, mirrored.</summary>
 public sealed record QlPack(int? LeftPins = null, bool? Mirror = null)
 {
     public static readonly QlPack Default = new();
@@ -30,7 +31,7 @@ public sealed record QlPack(int? LeftPins = null, bool? Mirror = null)
 
     public bool ResolveMirror(QlModel model) => Mirror ?? model.Mirror;
 
-    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models ignore them.</summary>
+    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models (QL-800 unmirrored, QL-500 mirrored) ignore them and use the model default.</summary>
     public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s)
     {
         if (s == null || model.Name != "QL-1060N") return Default;
@@ -80,8 +81,14 @@ public static class QlRaster
     public const byte MediaTypeDieCut = 0x0B;
     public const byte MediaWidthMm = 62;
 
-    /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape.</summary>
+    /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape, unmirrored.</summary>
     public static readonly QlModel QL800 = new("QL-800", 90, 12, 12, 400, true);
+    /// <summary>QL-500 / 550: same 720-pin (90-byte) head and 12+696+12 pin table as the QL-800, but
+    /// the row is mirrored. A v0.2.5 Direct print on a QL-500 (USB RAW, command stream identical to
+    /// the QL-800 path, no compression command) was accepted and cut correctly, but the portrait
+    /// ticket came out horizontally mirrored. The command set stays the QL-800 sequence (400-byte
+    /// invalidate, ESC i K 0x08); only packing differs.</summary>
+    public static readonly QlModel QL500 = new("QL-500", 90, 12, 12, 400, false, true);
     /// <summary>QL-1060N / 1050: 1296-pin (162-byte) head. The official raster manual lists
     /// 544+696+56 for 62 mm tape, but a v0.2.2 calibration print showed the media at the other end
     /// of the head (pins 56–751). A v0.2.3 print with left margin 56 and Mirror horizontally on
@@ -93,11 +100,12 @@ public static class QlRaster
     public static QlModel ResolveModel(string? name)
     {
         var n = (name ?? "").Trim().ToUpperInvariant().Replace(" ", "");
-        if (n.Length == 0) throw new ArgumentException("Set the printer model (QL-800 or QL-1060N).");
+        if (n.Length == 0) throw new ArgumentException("Set the printer model (QL-800, QL-500, or QL-1060N).");
         bool Has(params string[] s) => s.Any(n.Contains);
         if (Has("QL-1060", "QL1060", "QL-1050", "QL1050")) return QL1060N;
+        if (Has("QL-500", "QL500", "QL-550", "QL550")) return QL500;
         if (Has("QL-800", "QL800", "QL-810", "QL810", "QL-820", "QL820")) return QL800;
-        throw new ArgumentException($"Unknown printer model \"{name}\" (use QL-800 or QL-1060N).");
+        throw new ArgumentException($"Unknown printer model \"{name}\" (use QL-800, QL-500, or QL-1060N).");
     }
 
     public static QlModel? ResolveModelOrNull(string? name) { try { return ResolveModel(name); } catch (ArgumentException) { return null; } }
