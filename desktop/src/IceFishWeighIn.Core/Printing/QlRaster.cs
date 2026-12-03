@@ -11,6 +11,30 @@ public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int Rig
     public int RowPins => BytesPerRow * 8;
 }
 
+/// <summary>Per-job pin placement on the print head. When <see cref="LeftPins"/> is null, packing
+/// uses the model's default. <see cref="Mirror"/> writes the 696 printable dots right-to-left in
+/// that window. QL-800 should leave this at <see cref="Default"/> (12+696+12, no mirror).</summary>
+public sealed record QlPack(int? LeftPins = null, bool Mirror = false)
+{
+    public static readonly QlPack Default = new();
+
+    public int ResolveLeft(QlModel model)
+    {
+        int left = LeftPins ?? model.LeftPins;
+        if (left < 0 || left + QlRaster.PrintableDots > model.RowPins)
+            throw new ArgumentException(
+                $"Raster left margin {left} is out of range for {model.Name} ({model.RowPins}-pin head, {QlRaster.PrintableDots} printable).");
+        return left;
+    }
+
+    /// <summary>QL-1060N uses the station settings (default 56, no mirror). Other models ignore them.</summary>
+    public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s)
+    {
+        if (s == null || model.Name != "QL-1060N") return Default;
+        return new QlPack(s.Ql1060nLeftPins, s.Ql1060nMirror);
+    }
+}
+
 /// <summary>What goes in ESC i z (media type / width / length) and ESC i d (feed margin).
 /// DK-22205 (default) is 62 mm continuous; DK-11209 is the 62×29 mm die-cut address label.</summary>
 public sealed record QlMedia(string Id, string Name, byte Type, byte WidthMm, byte LengthMm, int PrintableLengthDots, int FeedMarginDots, int HeightHundredths)
@@ -55,8 +79,13 @@ public static class QlRaster
 
     /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape.</summary>
     public static readonly QlModel QL800 = new("QL-800", 90, 12, 12, 400, true);
-    /// <summary>QL-1060N / 1050: 1296-pin (162-byte) head, 544 + 696 + 56 on 62 mm tape.</summary>
-    public static readonly QlModel QL1060N = new("QL-1060N", 162, 544, 56, 200, false);
+    /// <summary>QL-1060N / 1050: 1296-pin (162-byte) head. The official raster manual lists
+    /// 544+696+56 for 62 mm tape, but a v0.2.2 calibration print on a QL-1060N showed the media at
+    /// the other end of the head: only the overlap of our 544–1239 packing with pins 56–751 landed
+    /// on the label (208 dots; ruler 0 sat ~230 dots from the label end = 208 plus the 18-dot
+    /// unprintable margin). Default packing is therefore 56+696+544. The published 544/56 layout
+    /// is still selectable in Settings. QL-800 stays 12+696+12.</summary>
+    public static readonly QlModel QL1060N = new("QL-1060N", 162, 56, 544, 200, false);
 
     public static QlModel ResolveModel(string? name)
     {
@@ -73,10 +102,12 @@ public static class QlRaster
     /// <summary>Complete raster job for one ticket: black only, auto-cut at the end.
     /// <paramref name="media"/> defaults to 62 mm continuous (DK-22205) so existing callers and
     /// golden tests stay byte-identical.</summary>
-    public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows, QlMedia? media = null)
+    public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows, QlMedia? media = null, QlPack? pack = null)
     {
         media ??= QlMedia.Continuous62;
+        pack ??= QlPack.Default;
         if (rows.Count == 0) throw new ArgumentException("No ticket rows to print.");
+        _ = pack.ResolveLeft(model); // validates the window
         if (model.LeftPins + PrintableDots + model.RightPins != model.RowPins)
             throw new InvalidOperationException($"Internal pin layout error for {model.Name}");
         // Die-cut labels must be exactly the print-area length (271 rows for DK-11209). Pad or crop
@@ -109,7 +140,7 @@ public static class QlRaster
         // QL-1050/1060N is a copy-paste typo; the command definition is n=162 (0xA2) for 1296 pins.
         foreach (var row in rows)
         {
-            var line = PackRow(model, row);
+            var line = PackRow(model, row, pack);
             buf.Write([0x67, 0x00, (byte)model.BytesPerRow]); // g 0 n: uncompressed raster line
             buf.Write(line);
         }
@@ -118,14 +149,17 @@ public static class QlRaster
     }
 
     /// <summary>Packs 696 printable dots into a full head row, left-to-right, MSB first.</summary>
-    public static byte[] PackRow(QlModel model, bool[] print)
+    public static byte[] PackRow(QlModel model, bool[] print, QlPack? pack = null)
     {
+        pack ??= QlPack.Default;
         if (print.Length != PrintableDots) throw new ArgumentException($"Row is {print.Length} dots, want {PrintableDots}");
         var output = new byte[model.BytesPerRow];
+        int left = pack.ResolveLeft(model);
         for (int i = 0; i < print.Length; i++)
         {
-            if (!print[i]) continue;
-            int pin = model.LeftPins + i;
+            int src = pack.Mirror ? print.Length - 1 - i : i;
+            if (!print[src]) continue;
+            int pin = left + i;
             if (pin < 0 || pin >= model.RowPins) continue;
             output[pin / 8] |= (byte)(0x80 >> (pin % 8));
         }
@@ -135,10 +169,12 @@ public static class QlRaster
     /// <summary>Unpacks a job from <see cref="BuildJob"/> back to 696-dot printable rows, using the
     /// same pin map and MSB-first bit order as <see cref="PackRow"/>. Used to verify the bytes we
     /// send (not what a particular printer firmware might do with them).</summary>
-    public static List<bool[]> DecodePrintableRows(QlModel model, byte[] job)
+    public static List<bool[]> DecodePrintableRows(QlModel model, byte[] job, QlPack? pack = null)
     {
+        pack ??= QlPack.Default;
         if (job.Length < 4) throw new ArgumentException("Job is too short to contain a raster line.");
         int n = model.BytesPerRow;
+        int left = pack.ResolveLeft(model);
         var prefix = new byte[] { 0x67, 0x00, (byte)n };
         int p = job.AsSpan().IndexOf(prefix);
         if (p < 0) throw new ArgumentException($"No uncompressed {n}-byte raster lines in this job.");
@@ -149,9 +185,9 @@ public static class QlRaster
             var row = new bool[PrintableDots];
             for (int x = 0; x < PrintableDots; x++)
             {
-                int pin = model.LeftPins + x;
-                if (pin >= 0 && pin < n * 8)
-                    row[x] = (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+                int pin = left + x;
+                bool bit = pin >= 0 && pin < n * 8 && (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+                row[pack.Mirror ? PrintableDots - 1 - x : x] = bit;
             }
             rows.Add(row);
             p += 3 + n;

@@ -46,7 +46,7 @@ public class Dk11209Tests
         // Pin layout for 62×29 die-cut is the same as 62 mm continuous (manual tables).
         Assert.Equal(QlRaster.PrintableDots, 696);
         if (model.Name == "QL-800") Assert.Equal((12, 12, 90), (model.LeftPins, model.RightPins, model.BytesPerRow));
-        else Assert.Equal((544, 56, 162), (model.LeftPins, model.RightPins, model.BytesPerRow));
+        else Assert.Equal((56, 544, 162), (model.LeftPins, model.RightPins, model.BytesPerRow));
 
         int p = job.AsSpan().IndexOf(new byte[] { 0x1B, 0x69, 0x7A });
         Assert.True(p >= 0);
@@ -198,7 +198,7 @@ public class Dk11209Tests
         Assert.Equal(162, m.BytesPerRow);
         Assert.Equal(1296, m.RowPins);
         Assert.Equal(200, m.InvalidateBytes);
-        Assert.Equal((544, 56), (m.LeftPins, m.RightPins));
+        Assert.Equal((56, 544), (m.LeftPins, m.RightPins));
 
         Assert.Equal(200 + 2 + 4 + 13 + 4 + 4 + 4 + 5 + 271 * (3 + 162) + 1, job.Length);
         Assert.All(job[..200], b => Assert.Equal(0, b)); // invalid command, 200 nulls (350 is QL-1050 only)
@@ -277,5 +277,80 @@ public class Dk11209Tests
         var ex = await Assert.ThrowsAsync<PrintException>(() => printer.PrintCalibrationAsync());
         Assert.False(ex.Sent);
         Assert.Contains("Direct", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void V022PackingOverlapsPhysicalWindowInFirst208Dots()
+    {
+        // Hypothesis confirmed by the v0.2.2 calibration photo: the 62 mm media on this 1296-pin
+        // QL-1060N sits at pins 56..751, not 544..1239. Packing at the official 544 (v0.2.1/v0.2.2)
+        // leaves only pins 544..751 on the label = 208 dots, the left of our 696-dot image, at the
+        // right-hand end of the label, with no extra horizontal mirror (ruler 0 inward, 200 at the end).
+        const int physicalLeft = 56, physicalRight = 751, oldLeft = 544;
+        var pack = new QlPack(oldLeft, Mirror: false);
+        var print = new bool[696];
+        for (int i = 0; i < 696; i++) print[i] = i % 17 == 0; // unique sequence
+        var line = QlRaster.PackRow(QlRaster.QL1060N, print, pack);
+
+        bool Bit(int pin) => (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+        int visible = 0;
+        int first = -1, last = -1;
+        for (int pin = physicalLeft; pin <= physicalRight; pin++)
+        {
+            if (!Bit(pin)) continue;
+            visible++;
+            if (first < 0) first = pin;
+            last = pin;
+        }
+        Assert.Equal(oldLeft, first); // first visible image pin is 544
+        Assert.True(last <= physicalRight);
+        int overlap = physicalRight - oldLeft + 1;
+        Assert.Equal(208, overlap);
+        // Those 208 pins are image[0..207] unmirrored.
+        for (int i = 0; i < overlap; i++)
+            Assert.Equal(print[i], Bit(oldLeft + i));
+        // Past the physical window our leftover image pins are off the label.
+        Assert.True(Bit(oldLeft + overlap) == print[overlap] || oldLeft + overlap > physicalRight);
+        Assert.Equal(print.Take(overlap).Count(b => b), visible);
+    }
+
+    [Fact]
+    public void Default1060NPackingFillsThePhysical62mmWindow()
+    {
+        var print = new bool[696];
+        print[0] = print[207] = print[208] = print[695] = true;
+        var line = QlRaster.PackRow(QlRaster.QL1060N, print); // default 56, no mirror
+        bool Bit(int pin) => (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+        Assert.True(Bit(56) && Bit(56 + 207) && Bit(56 + 208) && Bit(56 + 695));
+        Assert.False(Bit(55));
+        Assert.False(Bit(56 + 696)); // pin 752 is the first past the 62 mm window
+        Assert.Equal(751, 56 + 695);
+    }
+
+    [Fact]
+    public void PackMirrorAndSettingsOverrideRoundTrip()
+    {
+        var print = new bool[696];
+        print[0] = true; // only the first printable dot
+        var mirrored = QlRaster.PackRow(QlRaster.QL1060N, print, new QlPack(56, Mirror: true));
+        bool Bit(byte[] line, int pin) => (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+        Assert.False(Bit(mirrored, 56));          // left edge is image[695], white
+        Assert.True(Bit(mirrored, 56 + 695));    // right edge is image[0]
+
+        var s = new StationSettings { Ql1060nLeftPins = 544, Ql1060nMirror = false };
+        Assert.Equal(544, QlPack.For(QlRaster.QL1060N, s).ResolveLeft(QlRaster.QL1060N));
+        Assert.False(QlPack.For(QlRaster.QL1060N, s).Mirror);
+        Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL800, s)); // 800 ignores these
+
+        var dir = Path.Combine(Path.GetTempPath(), "ifw-pack-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "settings.json");
+        new StationSettings { Ql1060nLeftPins = 56, Ql1060nMirror = true, PrintMode = PrintMode.Direct, DirectModel = "QL-1060N" }.Save(path);
+        var text = File.ReadAllText(path);
+        Assert.Contains("\"ql1060n_left_pins\": 56", text);
+        Assert.Contains("\"ql1060n_mirror\": true", text);
+        var loaded = StationSettings.Load(path);
+        Assert.Equal(56, loaded.Ql1060nLeftPins);
+        Assert.True(loaded.Ql1060nMirror);
     }
 }

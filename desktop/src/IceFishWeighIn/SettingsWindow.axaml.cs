@@ -21,12 +21,15 @@ public partial class SettingsWindow : Window
         PrinterInput.Text = s.Printer;
         TargetInput.Text = s.DirectTarget;
         Select(ModelBox, QlRaster.ResolveModelOrNull(s.DirectModel)?.Name ?? "QL-800");
+        LeftPinsInput.Text = (s.Ql1060nLeftPins ?? QlRaster.QL1060N.LeftPins).ToString();
+        MirrorBox.IsChecked = s.Ql1060nMirror;
         var paper = (s.Paper ?? "").ToLowerInvariant();
         Select(PaperBox, paper is "label" or "dk11209" ? paper : "letter");
         AutoPrintBox.IsChecked = s.AutoPrint;
         UpdatesBox.IsChecked = s.CheckForUpdates;
         DataDirText.Text = $"Settings, the upload queue and the offline copy of the tournament are kept in {svc.Store.Dir}  •  App v{UpdateChecker.Current.ToString(3)}";
         ModeBox.SelectionChanged += (_, _) => UpdateVisibility();
+        ModelBox.SelectionChanged += (_, _) => UpdateVisibility();
         UpdateVisibility();
 
         CancelButton.Click += (_, _) => Close();
@@ -67,6 +70,7 @@ public partial class SettingsWindow : Window
         PaperPanel.IsVisible = mode != "Off";
         TestButton.IsEnabled = mode != "Off";
         CalibrateButton.IsEnabled = mode == "Direct";
+        Advanced1060Panel.IsVisible = mode == "Direct" && TagOf(ModelBox) == "QL-1060N";
     }
 
     string? Read(out StationSettings s)
@@ -77,6 +81,12 @@ public partial class SettingsWindow : Window
         s.Printer = (PrinterInput.Text ?? "").Trim();
         s.DirectTarget = string.IsNullOrWhiteSpace(TargetInput.Text) ? "usb" : TargetInput.Text.Trim();
         s.DirectModel = TagOf(ModelBox) ?? "QL-800";
+        s.Ql1060nMirror = MirrorBox.IsChecked == true;
+        var pinsText = (LeftPinsInput.Text ?? "").Trim();
+        if (pinsText.Length == 0) s.Ql1060nLeftPins = QlRaster.QL1060N.LeftPins;
+        else if (!int.TryParse(pinsText, out var pins) || pins < 0 || pins + QlRaster.PrintableDots > QlRaster.QL1060N.RowPins)
+            return $"Raster left margin must be 0–{QlRaster.QL1060N.RowPins - QlRaster.PrintableDots} (696 printable dots must fit on the 1296-pin head).";
+        else s.Ql1060nLeftPins = pins;
         s.Paper = TagOf(PaperBox) ?? "letter";
         s.AutoPrint = AutoPrintBox.IsChecked == true;
         s.CheckForUpdates = UpdatesBox.IsChecked == true;

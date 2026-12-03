@@ -14,7 +14,11 @@ public class GoParityTests
     public void SameBytesAsGoHelper(string model, string goSha256)
     {
         using var bmp = SKBitmap.Decode(Path.Combine(AppContext.BaseDirectory, "fixtures", "ticket.png"));
-        var job = QlRaster.BuildJob(QlRaster.ResolveModel(model), TicketRenderer.ToPrintableRows(bmp));
+        var m = QlRaster.ResolveModel(model);
+        // The Go helper packs QL-1060N at the official 544+696+56 table. The app default is now 56+696+544
+        // (hardware-verified); pass that official pack so this parity check stays meaningful.
+        var pack = m.Name == "QL-1060N" ? new QlPack(544, false) : QlPack.Default;
+        var job = QlRaster.BuildJob(m, TicketRenderer.ToPrintableRows(bmp), pack: pack);
         Assert.Equal(goSha256, Convert.ToHexString(SHA256.HashData(job)).ToLowerInvariant());
     }
 }

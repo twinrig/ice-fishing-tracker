@@ -25,6 +25,12 @@
         <ComboBoxItem Content="QL-800 (also QL-810W / 810Wc / 820NWB)" Tag="QL-800" />
         <ComboBoxItem Content="QL-1060N" Tag="QL-1060N" />
       </ComboBox>
+      <StackPanel x:Name="Advanced1060Panel" Spacing="6">
+        <TextBlock Text="Advanced (QL-1060N raster)" FontWeight="SemiBold" Margin="0,4,0,0" />
+        <TextBlock Text="Raster left margin, in pins on the 1296-pin head (default 56). The official manual lists 544, which on this printer put only ~208 dots at one end of a 62 mm label." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
+        <TextBox x:Name="LeftPinsInput" Watermark="56" />
+        <CheckBox x:Name="MirrorBox" Content="Mirror horizontally" />
+      </StackPanel>
     </StackPanel>
 
     <StackPanel x:Name="PaperPanel" Spacing="8">

@@ -16,8 +16,16 @@ public class QlRasterTests
         return row;
     }
 
-    // 544 left (68 bytes) + 696 print (87 bytes) + 56 right (7 bytes) = 162.
-    static byte[] OfficialQL1060NSolidRow()
+    // Hardware default after the v0.2.2 calibration: 56 left (7 bytes) + 696 print (87 bytes) + 544 right (68 bytes) = 162.
+    static byte[] DefaultQL1060NSolidRow()
+    {
+        var row = new byte[162];
+        for (int i = 7; i < 7 + 87; i++) row[i] = 0xFF;
+        return row;
+    }
+
+    // Official manual table 544+696+56, still available via QlPack (and the Go helper).
+    static byte[] ManualTableQL1060NSolidRow()
     {
         var row = new byte[162];
         for (int i = 68; i < 68 + 87; i++) row[i] = 0xFF;
@@ -31,12 +39,12 @@ public class QlRasterTests
     [Fact]
     public void PackQL1060NSolidLinePinLayout()
     {
-        Assert.Equal(OfficialQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid()));
-        Assert.Equal((544, 56, 162), (QlRaster.QL1060N.LeftPins, QlRaster.QL1060N.RightPins, QlRaster.QL1060N.BytesPerRow));
+        Assert.Equal(DefaultQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid()));
+        Assert.Equal((56, 544, 162), (QlRaster.QL1060N.LeftPins, QlRaster.QL1060N.RightPins, QlRaster.QL1060N.BytesPerRow));
     }
 
     [Fact] public void GoldenJobQL800() => AssertJob(QlRaster.BuildJob(QlRaster.QL800, [Solid(), Solid()]), QlRaster.QL800, OfficialQL800SolidRow(), 2);
-    [Fact] public void GoldenJobQL1060N() => AssertJob(QlRaster.BuildJob(QlRaster.QL1060N, [Solid()]), QlRaster.QL1060N, OfficialQL1060NSolidRow(), 1);
+    [Fact] public void GoldenJobQL1060N() => AssertJob(QlRaster.BuildJob(QlRaster.QL1060N, [Solid()]), QlRaster.QL1060N, DefaultQL1060NSolidRow(), 1);
 
     static void AssertJob(byte[] job, QlModel m, byte[] solid, int nRows)
     {
@@ -84,6 +92,15 @@ public class QlRasterTests
     public void ResolveModel(string name, string want) => Assert.Equal(want, QlRaster.ResolveModel(name).Name);
 
     [Fact] public void InkjetIsNotAQlModel() => Assert.Throws<ArgumentException>(() => QlRaster.ResolveModel("Brother MFC-J5010DW Printer"));
+
+    [Fact]
+    public void QL1060NManualTablePackingStillAvailable()
+    {
+        var pack = new QlPack(544, Mirror: false);
+        Assert.Equal(ManualTableQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid(), pack));
+        Assert.Equal(12, QlRaster.QL800.LeftPins); // QL-800 pin table is unchanged
+        Assert.Equal(12, QlRaster.QL800.RightPins);
+    }
 
     [Fact]
     public void GoAndCSharpProduceIdenticalJobForSameBits()

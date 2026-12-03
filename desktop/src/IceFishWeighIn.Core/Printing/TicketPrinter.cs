@@ -22,7 +22,7 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
                 DirectTarget target;
                 try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
                 catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-                var job = await Task.Run(() => BuildJob(model, ticket, QlMedia.FromPaper(s.Paper)), ct);
+                var job = await Task.Run(() => BuildJob(model, ticket, QlMedia.FromPaper(s.Paper), QlPack.For(model, s)), ct);
                 if (target.IsTcp) await SendTcpAsync(target, job, ct);
                 else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
                 break;
@@ -54,7 +54,7 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
                 DirectTarget target;
                 try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
                 catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-                var job = await Task.Run(() => { using var bmp = render(); return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp)); }, ct);
+                var job = await Task.Run(() => { using var bmp = render(); return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), pack: QlPack.For(model, s)); }, ct);
                 if (target.IsTcp) await SendTcpAsync(target, job, ct);
                 else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
                 break;
@@ -72,11 +72,11 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         }
     }
 
-    public static byte[] BuildJob(QlModel model, TicketData ticket, QlMedia? media = null)
+    public static byte[] BuildJob(QlModel model, TicketData ticket, QlMedia? media = null, QlPack? pack = null)
     {
         media ??= QlMedia.Continuous62;
         using var bmp = TicketRenderer.Render(ticket, media);
-        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), media);
+        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), media, pack);
     }
 
     /// <summary>Direct-only 696×271 DK-11209 calibration job (border, ruler, corner labels, diagonal).
@@ -90,15 +90,15 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         DirectTarget target;
         try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
         catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-        var job = await Task.Run(() => BuildCalibrationJob(model), ct);
+        var job = await Task.Run(() => BuildCalibrationJob(model, QlPack.For(model, s)), ct);
         if (target.IsTcp) await SendTcpAsync(target, job, ct);
         else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
     }
 
-    public static byte[] BuildCalibrationJob(QlModel model)
+    public static byte[] BuildCalibrationJob(QlModel model, QlPack? pack = null)
     {
         using var bmp = TicketRenderer.RenderDk11209Calibration();
-        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), QlMedia.Dk11209);
+        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), QlMedia.Dk11209, pack);
     }
 
     public static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default)
