@@ -101,6 +101,12 @@ public static class QlRaster
         BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)media.FeedMarginDots);
         buf.Write([0x1B, 0x69, 0x64]);
         buf.Write(two);                      // 3 mm on continuous; 0 on die-cut (manual requirement)
+        // Compression (M n) is listed as job-data step 7 for QL-580N/650TD/1050/1060N. We do not send
+        // it: ESC @ "clears the mode settings", and n=0 (no-compression) is the default. The QL-800
+        // does not support the command. Explicit "M 00" would change QL-1060N job bytes; leave it
+        // out so a calibration print uses the same plan as v0.2.1. Do not send M 02 (TIFF) unless
+        // rows are PackBits-compressed. The overview example "g 0 0x5A" / "168 bytes" for the
+        // QL-1050/1060N is a copy-paste typo; the command definition is n=162 (0xA2) for 1296 pins.
         foreach (var row in rows)
         {
             var line = PackRow(model, row);
@@ -124,6 +130,33 @@ public static class QlRaster
             output[pin / 8] |= (byte)(0x80 >> (pin % 8));
         }
         return output;
+    }
+
+    /// <summary>Unpacks a job from <see cref="BuildJob"/> back to 696-dot printable rows, using the
+    /// same pin map and MSB-first bit order as <see cref="PackRow"/>. Used to verify the bytes we
+    /// send (not what a particular printer firmware might do with them).</summary>
+    public static List<bool[]> DecodePrintableRows(QlModel model, byte[] job)
+    {
+        if (job.Length < 4) throw new ArgumentException("Job is too short to contain a raster line.");
+        int n = model.BytesPerRow;
+        var prefix = new byte[] { 0x67, 0x00, (byte)n };
+        int p = job.AsSpan().IndexOf(prefix);
+        if (p < 0) throw new ArgumentException($"No uncompressed {n}-byte raster lines in this job.");
+        var rows = new List<bool[]>();
+        while (p + 3 + n <= job.Length && job[p] == 0x67 && job[p + 1] == 0x00 && job[p + 2] == n)
+        {
+            var line = job.AsSpan(p + 3, n);
+            var row = new bool[PrintableDots];
+            for (int x = 0; x < PrintableDots; x++)
+            {
+                int pin = model.LeftPins + x;
+                if (pin >= 0 && pin < n * 8)
+                    row[x] = (line[pin / 8] & (0x80 >> (pin % 8))) != 0;
+            }
+            rows.Add(row);
+            p += 3 + n;
+        }
+        return rows;
     }
 
     static List<bool[]> FitRows(IReadOnlyList<bool[]> rows, int n)

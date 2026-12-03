@@ -47,6 +47,17 @@ public partial class SettingsWindow : Window
             }
             catch (Exception e) { TestText.Text = e.Message; }
         };
+        CalibrateButton.Click += async (_, _) =>
+        {
+            if (Read(out var ns) is { } err) { TestText.Text = err; return; }
+            TestText.Text = "Printing…";
+            try
+            {
+                await new TicketPrinter(() => ns).PrintCalibrationAsync();
+                TestText.Text = "Sent. A calibration label should come out on the DK-11209 roll (border, TOP-LEFT / BOTTOM-RIGHT, ruler). Load that roll first or the printer may flash red.";
+            }
+            catch (Exception e) { TestText.Text = e.Message; }
+        };
     }
 
     void UpdateVisibility()
@@ -55,6 +66,7 @@ public partial class SettingsWindow : Window
         DirectPanel.IsVisible = mode == "Direct";
         PaperPanel.IsVisible = mode != "Off";
         TestButton.IsEnabled = mode != "Off";
+        CalibrateButton.IsEnabled = mode == "Direct";
     }
 
     string? Read(out StationSettings s)

@@ -117,4 +117,165 @@ public class Dk11209Tests
             new Dictionary<ZXing.DecodeHintType, object> { [ZXing.DecodeHintType.TRY_HARDER] = true });
         Assert.Equal("ABCDEF12", qr?.Text);
     }
+
+    static TicketData SampleTicket() => TicketData.From(
+        new Catch { Id = Guid.Parse("abcdef12-0000-0000-0000-000000000000"), WeightLbs = 4.56m, TicketNo = 17, WeighedAt = DateTimeOffset.Parse("2026-02-07T15:00:00Z"), Station = "A" },
+        new Participant { DisplayName = "Christopher Hammer", ParticipantCode = "2026_00042", AgeGroup = "Teenage 13 to 17" },
+        new Species { Name = "Walleye" },
+        new Tournament { Name = "Ice Fish Fest 2026" },
+        "Chris", reprint: false);
+
+    /// <summary>v0.2.1's printed DK-11209 label only showed a mirrored crop of the left ~271 dots
+    /// (the print-area *length*), with the right ~65% blank. This locks that the job we send is a
+    /// full 696×271 landscape ticket — render → raster → decode must fill the width.</summary>
+    [Theory]
+    [InlineData("QL-800")]
+    [InlineData("QL-1060N")]
+    public void DieCutJobDecodesToFullWidth(string modelName)
+    {
+        var model = QlRaster.ResolveModel(modelName);
+        var d = SampleTicket();
+        using var bmp = TicketRenderer.Render(d, QlMedia.Dk11209);
+        Assert.Equal((732, 271), (bmp.Width, bmp.Height));
+        var source = TicketRenderer.ToPrintableRows(bmp);
+        Assert.Equal(271, source.Count);
+        var job = QlRaster.BuildJob(model, source, QlMedia.Dk11209);
+        var decoded = QlRaster.DecodePrintableRows(model, job);
+        Assert.Equal(271, decoded.Count);
+        Assert.All(decoded, r => Assert.Equal(QlRaster.PrintableDots, r.Length));
+        for (int y = 0; y < decoded.Count; y++)
+            Assert.Equal(source[y], decoded[y]);
+
+        int minX = QlRaster.PrintableDots, maxX = -1, ink = 0, inkRight = 0;
+        for (int y = 0; y < decoded.Count; y++)
+        for (int x = 0; x < QlRaster.PrintableDots; x++)
+        {
+            if (!decoded[y][x]) continue;
+            ink++;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (x >= 348) inkRight++;
+        }
+        int width = maxX - minX + 1;
+        Assert.True(ink > 0, "decoded raster is blank");
+        Assert.True(width >= (int)(0.85 * QlRaster.PrintableDots),
+            $"decoded ink only spans {width} of 696 dots (bbox {minX}-{maxX}); must fill the label width, not a left ~271-dot strip");
+        Assert.True(maxX > 500 && inkRight > 0,
+            $"content stops at x={maxX} (right-half ink={inkRight}); v0.2.1's misprint was clipped around x=271");
+
+        var lum = new byte[QlRaster.PrintableDots * decoded.Count];
+        for (int y = 0; y < decoded.Count; y++)
+            for (int x = 0; x < QlRaster.PrintableDots; x++)
+                lum[y * QlRaster.PrintableDots + x] = decoded[y][x] ? (byte)0 : (byte)255;
+        var src = new ZXing.RGBLuminanceSource(lum, QlRaster.PrintableDots, decoded.Count, ZXing.RGBLuminanceSource.BitmapFormat.Gray8);
+        var qr = new ZXing.QrCode.QRCodeReader().decode(
+            new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)),
+            new Dictionary<ZXing.DecodeHintType, object> { [ZXing.DecodeHintType.TRY_HARDER] = true });
+        Assert.Equal("ABCDEF12", qr?.Text);
+    }
+
+    [Fact]
+    public async Task BadgeCardsAreRefusedOnDieCut()
+    {
+        var printer = new TicketPrinter(() => new StationSettings
+        {
+            PrintMode = PrintMode.Direct, DirectModel = "QL-1060N",
+            DirectTarget = "tcp://127.0.0.1:9100", Paper = "dk11209",
+        });
+        var ex = await Assert.ThrowsAsync<PrintException>(() => printer.PrintBitmapAsync(
+            () => new SKBitmap(732, 1050), 350, "Badge"));
+        Assert.False(ex.Sent);
+        Assert.Contains("DK-11209", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Ql1060NDieCutJobBytesMatchSeriesManual()
+    {
+        // Brother QL-500…1060N raster command reference v6.00, command details + 3.1 print-data sequence.
+        // Walk every header byte of a real QL-1060N DK-11209 job (not just the pin map).
+        var job = TicketPrinter.BuildJob(QlRaster.QL1060N, TicketData.TestTicket("A"), QlMedia.Dk11209);
+        var m = QlRaster.QL1060N;
+        Assert.Equal(162, m.BytesPerRow);
+        Assert.Equal(1296, m.RowPins);
+        Assert.Equal(200, m.InvalidateBytes);
+        Assert.Equal((544, 56), (m.LeftPins, m.RightPins));
+
+        Assert.Equal(200 + 2 + 4 + 13 + 4 + 4 + 4 + 5 + 271 * (3 + 162) + 1, job.Length);
+        Assert.All(job[..200], b => Assert.Equal(0, b)); // invalid command, 200 nulls (350 is QL-1050 only)
+        int p = 200;
+        Assert.Equal(new byte[] { 0x1B, 0x40 }, job[p..(p + 2)]); p += 2;                         // ESC @
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x61, 0x01 }, job[p..(p + 4)]); p += 4;             // ESC i a 1
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x7A }, job[p..(p + 3)]); p += 3;
+        Assert.Equal(0xCE, job[p++]);                                                             // 0x80|0x40|0x08|0x04|0x02
+        Assert.Equal(new byte[] { 0x0B, 62, 29 }, job[p..(p + 3)]); p += 3;
+        Assert.Equal((uint)271, BinaryPrimitives.ReadUInt32LittleEndian(job.AsSpan(p, 4))); p += 4;
+        Assert.Equal(new byte[] { 0, 0 }, job[p..(p + 2)]); p += 2;
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x4D, 0x40 }, job[p..(p + 4)]); p += 4;             // auto cut
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x41, 0x01 }, job[p..(p + 4)]); p += 4;             // cut every 1
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x4B, 0x08 }, job[p..(p + 4)]); p += 4;             // cut at end, 300 dpi
+        Assert.Equal(new byte[] { 0x1B, 0x69, 0x64, 0x00, 0x00 }, job[p..(p + 5)]); p += 5;       // die-cut margin 0
+        Assert.NotEqual(0x4D, job[p]); // no M (compression) command; default after ESC @ is off
+        for (int i = 0; i < 271; i++)
+        {
+            Assert.Equal(new byte[] { 0x67, 0x00, 162 }, job[p..(p + 3)]); p += 3;                 // g 0 0xA2, not 0x5A
+            p += 162;
+        }
+        Assert.Equal(job.Length - 1, p);
+        Assert.Equal(0x1A, job[p]); // print with feeding (last page)
+    }
+
+    [Fact]
+    public void CalibrationPatternFillsPrintAreaAndHasCornerMarks()
+    {
+        using var bmp = TicketRenderer.RenderDk11209Calibration();
+        Assert.Equal((696, 271), (bmp.Width, bmp.Height));
+        var rows = TicketRenderer.ToPrintableRows(bmp);
+        Assert.Equal(271, rows.Count);
+        Assert.All(rows, r => Assert.Equal(696, r.Length));
+
+        Assert.True(rows[0].All(x => x), "top border");
+        Assert.True(rows[270].All(x => x), "bottom border");
+        Assert.True(rows.All(r => r[0] && r[695]), "left and right borders");
+        Assert.True(rows[0][0] && rows[270][695], "diagonal reaches both corners");
+
+        // Ruler ticks at 0, 50, 100, ... along the top (already in the border at y=0; tick body at y=1).
+        for (int x = 0; x < 696; x += 50)
+            Assert.True(rows[1][x], $"missing ruler tick at x={x}");
+
+        // "TOP-LEFT" lives in the upper-left; "BOTTOM-RIGHT" in the lower-right — not swapped.
+        int leftInk = 0, rightInk = 0, topInk = 0, bottomInk = 0;
+        for (int y = 20; y < 90; y++)
+        for (int x = 10; x < 250; x++)
+            if (rows[y][x]) topInk++;
+        for (int y = 200; y < 268; y++)
+        for (int x = 400; x < 690; x++)
+            if (rows[y][x]) bottomInk++;
+        for (int y = 0; y < 271; y++)
+        for (int x = 0; x < 696; x++)
+        {
+            if (!rows[y][x]) continue;
+            if (x < 348) leftInk++; else rightInk++;
+        }
+        Assert.True(topInk > 50, "TOP-LEFT text/arrow missing");
+        Assert.True(bottomInk > 50, "BOTTOM-RIGHT text missing");
+        Assert.True(leftInk > 0 && rightInk > 0 && rightInk > leftInk / 4,
+            $"calibration must use both halves of the 696-dot width (left={leftInk}, right={rightInk})");
+
+        var job = TicketPrinter.BuildCalibrationJob(QlRaster.QL1060N);
+        int z = job.AsSpan().IndexOf(new byte[] { 0x1B, 0x69, 0x7A });
+        Assert.Equal(new byte[] { 0x0B, 62, 29 }, job[(z + 4)..(z + 7)]);
+        Assert.Equal((uint)271, BinaryPrimitives.ReadUInt32LittleEndian(job.AsSpan(z + 7, 4)));
+        var decoded = QlRaster.DecodePrintableRows(QlRaster.QL1060N, job);
+        Assert.Equal(271, decoded.Count);
+        Assert.Equal(rows, decoded);
+    }
+
+    [Fact]
+    public async Task CalibrationRequiresDirectMode()
+    {
+        var printer = new TicketPrinter(() => new StationSettings { PrintMode = PrintMode.Windows, Printer = "X", Paper = "dk11209" });
+        var ex = await Assert.ThrowsAsync<PrintException>(() => printer.PrintCalibrationAsync());
+        Assert.False(ex.Sent);
+        Assert.Contains("Direct", ex.Message, StringComparison.OrdinalIgnoreCase);
+    }
 }

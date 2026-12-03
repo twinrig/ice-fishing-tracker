@@ -79,6 +79,28 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), media);
     }
 
+    /// <summary>Direct-only 696×271 DK-11209 calibration job (border, ruler, corner labels, diagonal).
+    /// Uses the current Direct model and target, always die-cut media — the loaded roll must be DK-11209.</summary>
+    public async Task PrintCalibrationAsync(CancellationToken ct = default)
+    {
+        var s = settings();
+        if (s.PrintMode != PrintMode.Direct)
+            throw new PrintException("The calibration pattern is a Direct raster job. Set Printing to Direct (tcp://…:9100 or USB).", sent: false);
+        QlModel model;
+        DirectTarget target;
+        try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
+        catch (Exception e) { throw new PrintException(e.Message, sent: false); }
+        var job = await Task.Run(() => BuildCalibrationJob(model), ct);
+        if (target.IsTcp) await SendTcpAsync(target, job, ct);
+        else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
+    }
+
+    public static byte[] BuildCalibrationJob(QlModel model)
+    {
+        using var bmp = TicketRenderer.RenderDk11209Calibration();
+        return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), QlMedia.Dk11209);
+    }
+
     public static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default)
     {
         using var client = new TcpClient();

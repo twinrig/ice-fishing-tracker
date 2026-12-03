@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.1 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.2 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -114,6 +114,10 @@ die-cut media (type 0x0B, width 62 mm, length 29 mm) and a compact landscape tic
 ticket # / code, and a QR of the ticket code) that fits the 58.9×22.9 mm print area. Switch back to
 **Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in and need continuous tape —
 the app will refuse to print a card while DK-11209 is selected.
+
+A **Print calibration pattern** button in Settings (Direct mode only) sends a 696×271 test label
+(1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)
+so you can see which pins printed and whether the image is mirrored. Load the DK-11209 roll first.
 
 ## No Wi-Fi? (offline)
 

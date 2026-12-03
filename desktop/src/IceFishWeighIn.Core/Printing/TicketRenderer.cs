@@ -284,4 +284,75 @@ public static class TicketRenderer
         }
         return bmp;
     }
+
+    /// <summary>696×271 calibration pattern for DK-11209: a 1-dot border around the printable
+    /// area, a top ruler (ticks every 50 dots), a corner-to-corner diagonal, and "TOP-LEFT" /
+    /// "BOTTOM-RIGHT" so a printed label shows which pins fired and whether the image is mirrored.</summary>
+    public static SKBitmap RenderDk11209Calibration()
+    {
+        const int w = QlRaster.PrintableDots, h = 271;
+        var bmp = new SKBitmap(w, h, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var c = new SKCanvas(bmp);
+        c.Clear(SKColors.White);
+
+        void Dot(int x, int y)
+        {
+            if ((uint)x < w && (uint)y < h) bmp.SetPixel(x, y, SKColors.Black);
+        }
+        void Line(int x0, int y0, int x1, int y1)
+        {
+            int dx = Math.Abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+            int dy = -Math.Abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+            int err = dx + dy;
+            while (true)
+            {
+                Dot(x0, y0);
+                if (x0 == x1 && y0 == y1) break;
+                int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x0 += sx; }
+                if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+        }
+
+        Line(0, 0, w - 1, h - 1); // diagonal, corner to corner
+
+        const int tickH = 14;
+        for (int x = 0; x < w; x += 50)
+        {
+            Line(x, 0, x, tickH);
+            var label = x.ToString();
+            using var tp = new SKPaint
+            {
+                Color = SKColors.Black, IsAntialias = false, Typeface = Face(true),
+                TextSize = 16, TextAlign = x == 0 ? SKTextAlign.Left : SKTextAlign.Center,
+            };
+            float lx = x == 0 ? 3 : x;
+            if (x + tp.MeasureText(label) / 2 > w - 2) { tp.TextAlign = SKTextAlign.Right; lx = Math.Min(x, w - 2); }
+            c.DrawText(label, lx, tickH + 15, tp);
+        }
+
+        // Arrow pointing at the top-left printable corner, then large "TOP-LEFT".
+        Line(6, 48, 6, 8);
+        Line(6, 8, 46, 8);
+        Line(6, 8, 16, 18);
+        Line(6, 8, 16, 4);
+        using (var title = new SKPaint
+        {
+            Color = SKColors.Black, IsAntialias = false, Typeface = Face(true),
+            TextSize = 28, TextAlign = SKTextAlign.Left,
+        })
+            c.DrawText("TOP-LEFT", 20, 72, title);
+
+        using (var br = new SKPaint
+        {
+            Color = SKColors.Black, IsAntialias = false, Typeface = Face(true),
+            TextSize = 22, TextAlign = SKTextAlign.Right,
+        })
+            c.DrawText("BOTTOM-RIGHT", w - 8, h - 14, br);
+
+        // 1-dot border last so nothing overwrites the print-area edge.
+        for (int x = 0; x < w; x++) { Dot(x, 0); Dot(x, h - 1); }
+        for (int y = 0; y < h; y++) { Dot(0, y); Dot(w - 1, y); }
+        return bmp;
+    }
 }
