@@ -37,10 +37,13 @@ sealed class SetupView : UserControl
 
     readonly TextBlock _exportMsg = Msg(), _dzMsg = Msg();
     readonly Border _danger, _screenCard, _importCard, _exportCard;
+    readonly PrinterSetupCard _printerCard;
+    public Action? PrinterSaved { get; set; }
 
     public SetupView(WeighInService svc, Func<Window> owner)
     {
         _svc = svc; _owner = owner;
+        _printerCard = new PrinterSetupCard(svc, () => PrinterSaved?.Invoke());
         _importGo = Btn("Import", Import, "primary");
         _importPreview = Card(Col(8, _importSummary, Field("These rows are", _source),
             new ScrollViewer { MaxHeight = 320, Content = _importRows }, Row(_importGo, Btn("Cancel", CancelImport))));
@@ -83,7 +86,7 @@ sealed class SetupView : UserControl
             Content = new StackPanel
             {
                 Margin = new Thickness(20), MaxWidth = 1000, HorizontalAlignment = HorizontalAlignment.Left,
-                Children = { Card(tournament), _screenCard, _importCard, _exportCard, _danger },
+                Children = { Card(tournament), _printerCard, _screenCard, _importCard, _exportCard, _danger },
             },
         };
     }

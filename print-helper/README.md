@@ -36,7 +36,7 @@ You can keep your existing Chrome shortcut, including `--kiosk-printing`. That f
    This copies the helper into your user folder (`%LOCALAPPDATA%\IceFishPrint`), starts it, and sets it to start when you sign in to Windows.
 6. Open a browser to [http://127.0.0.1:17777/status](http://127.0.0.1:17777/status). You should see `"ok": true` and `"printer_found": true`. If `printer_found` is false, the name in `config.txt` does not match Windows — fix it and run the installer again (or use `start.bat`).
 7. Sign in to the tracker on the weigh-in PC: [https://twinrig.github.io/ice-fishing-tracker/?tab=weighin](https://twinrig.github.io/ice-fishing-tracker/?tab=weighin). The Weigh-in screen should say **Printer: MFC-J5010DW ready** (or the short name of your printer).
-8. Click **Test print**. A page should come out of the inkjet with a small **TEST PRINT** ticket at the **top-left**, at **actual size** (about 62 mm / 2½ inches wide, 85 mm tall). It must not be stretched to fill the page and must not be sideways. If it is huge or centered and scaled, see Troubleshooting.
+8. In Admin mode, open **Setup → Printer (this laptop)** and click **Test print**. A page should come out of the inkjet with a small **TEST PRINT** ticket at the **top-left**, at **actual size** (about 62 mm / 2½ inches wide, 85 mm tall). It must not be stretched to fill the page and must not be sideways. If it is huge or centered and scaled, see Troubleshooting.
 9. Weigh a test fish (or reprint a ticket). It should print the same way, with no Chrome print box.
 
 To start the helper by hand instead of the installer, double-click `start.bat` and leave that window open.
@@ -172,7 +172,7 @@ The site should use only the helper when it is ready, and must not also call the
 The printer is on, has paper, and is not “paused” in Printers & scanners. Print a Windows test page from there first. Then try **Test print** in the tracker.
 
 **I want to turn the helper off for a moment.**  
-On the Weigh-in screen, untick **Local print helper**, or close the helper window. The site will use browser print again.
+In Setup → Printer (this laptop) (Admin mode), untick **Local print helper**, or close the helper window. The site will use browser print again.
 
 **Uninstall.**  
 Run `uninstall-startup.ps1`. To also delete files:  

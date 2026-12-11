@@ -538,7 +538,8 @@ function showTab(name) {
   if (name !== 'display') stopDisplay();
   refreshViews(); restartPolling();
   if (name === 'participants') $('checkNum').focus();
-  if (name === 'weighin') { $('scanNum').focus(); startHelperPoll(); } else stopHelperPoll();
+  if (name === 'weighin') $('scanNum').focus();
+  if (name === 'weighin' || name === 'setup') startHelperPoll(); else stopHelperPoll();
   if (name === 'display') startDisplay();
   if (name === 'issues') loadIssues();
 }
@@ -1342,7 +1343,11 @@ function shortPrinterName(s) {
   return String(s || '').replace(/^Brother\s+/i, '').replace(/\s+Printer$/i, '').trim() || s || 'printer';
 }
 function updatePrinterStatus() {
-  const el = $('printerStatus'); if (!el) return;
+  // Same read-only status on Weigh-in and on Setup → Printer.
+  for (const id of ['printerStatus', 'printerStatusSetup']) updatePrinterStatusEl($(id));
+}
+function updatePrinterStatusEl(el) {
+  if (!el) return;
   if (!usePrintHelper()) { el.textContent = 'Using browser print'; el.className = 'text-slate-600'; return; }
   const st = S.helper && S.helper.status;
   if (!S.helper) { el.textContent = 'Checking printer…'; el.className = 'text-slate-600'; return; }
@@ -1729,24 +1734,25 @@ function helperIsReady(st) {
   if (st.mode === 'direct') return true;
   return !!st.sumatra_found;
 }
+// The helper-error row exists on Weigh-in (day-to-day) and on Setup → Printer (Test print).
 function clearHelperPrintError() {
   S.pendingBrowserPrint = null;
-  const box = $('printHelperError');
-  if (box) box.classList.add('hidden');
+  for (const id of ['printHelperError', 'printHelperErrorSetup']) { const box = $(id); if (box) box.classList.add('hidden'); }
 }
 function showHelperPrintError(message, p, c, opts) {
   S.pendingBrowserPrint = { p, c, opts };
-  const text = $('printHelperErrorText');
-  if (text) text.textContent = message || 'The ticket was sent to the print helper, but it did not confirm. If nothing came out, use Print with browser.';
-  const box = $('printHelperError');
-  if (box) box.classList.remove('hidden');
+  const m = message || 'The ticket was sent to the print helper, but it did not confirm. If nothing came out, use Print with browser.';
+  for (const [id, tid] of [['printHelperError', 'printHelperErrorText'], ['printHelperErrorSetup', 'printHelperErrorTextSetup']]) {
+    const text = $(tid); if (text) text.textContent = m;
+    const box = $(id); if (box) box.classList.remove('hidden');
+  }
 }
 async function printPendingWithBrowser() {
   const pending = S.pendingBrowserPrint;
   clearHelperPrintError();
   if (!pending) return;
   const via = await printWeighTicket(pending.p, pending.c, { ...pending.opts, forceBrowser: true });
-  if (via === 'browser') msg('weighMsg', 'Sent to the browser print dialog.');
+  if (via === 'browser') msg(printMsgId(), 'Sent to the browser print dialog.');
 }
 async function sendToHelper(blob, contentType, query) {
   const url = helperUrl() + '/print' + (query ? '?' + query : '');
@@ -1827,16 +1833,19 @@ async function printWeighTicketBrowser(p, c, opts = {}) {
   setTimeout(() => { if (S.tab === 'weighin' && $('ticketModal')?.classList.contains('hidden')) $('scanNum')?.focus(); }, 0);
   return 'browser';
 }
+// Test print is on Setup → Printer; messages go to the tab the user is on.
+function printMsgId() { return S.tab === 'setup' ? 'printerSetupMsg' : 'weighMsg'; }
 async function testPrintTicket() {
   const p = { display_name: 'TEST PRINT', participant_code: '0000_00000', age_group: '' };
   const c = { id: '00000000-0000-0000-0000-000000000001', ticket_no: 0, species_id: '', weight_lbs: 0, weighed_at: new Date().toISOString(), status: 'active', station: 'Test' };
+  const id = printMsgId();
   try {
     const via = await printWeighTicket(p, c, { test: true, weigher: 'test' });
-    if (via === 'helper') msg('weighMsg', 'Test ticket sent to the printer.');
-    else if (via === 'browser') msg('weighMsg', 'Test ticket: using browser print.');
+    if (via === 'helper') msg(id, 'Test ticket sent to the printer.');
+    else if (via === 'browser') msg(id, 'Test ticket: using browser print.');
     // helper-error already set the error row + message
   } catch (e) {
-    msg('weighMsg', 'Test print failed: ' + (e.message || e), false);
+    msg(id, 'Test print failed: ' + (e.message || e), false);
   }
 }
 function reprintLastTicket() {

@@ -36,7 +36,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _svc.Changed += () => Dispatcher.UIThread.Post(Render);
         _participants = new ParticipantsView(_svc, () => this);
-        _setup = new SetupView(_svc, () => this);
+        _setup = new SetupView(_svc, () => this) { PrinterSaved = async () => { Render(); await CheckPrinter(); } };
         _issues = new IssuesView(_svc, ReportIssue);
         ParticipantsTab.Content = _participants; SetupTab.Content = _setup; IssuesTab.Content = _issues;
         MainArea.SelectionChanged += async (_, e) =>

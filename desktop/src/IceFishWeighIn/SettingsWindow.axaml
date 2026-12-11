@@ -7,51 +7,10 @@
     <TextBlock Text="Station name (printed on tickets)" FontWeight="SemiBold" />
     <TextBox x:Name="StationInput" MaxLength="40" Watermark="e.g. A" />
 
-    <TextBlock Text="Printing" FontWeight="SemiBold" Margin="0,8,0,0" />
-    <ComboBox x:Name="ModeBox" HorizontalAlignment="Stretch">
-      <ComboBoxItem Content="Direct – Brother QL-800 / QL-500 / QL-1060N (fastest)" Tag="Direct" />
-      <ComboBoxItem Content="Windows printer driver (e.g. MFC-J5010DW inkjet)" Tag="Windows" />
-      <ComboBoxItem Content="Off – don't print" Tag="Off" />
-    </ComboBox>
-
-    <TextBlock Text="Windows printer name (exactly as in Settings → Printers &amp; scanners)" />
-    <AutoCompleteBox x:Name="PrinterInput" FilterMode="Contains" MinimumPrefixLength="0" />
-
-    <StackPanel x:Name="DirectPanel" Spacing="8">
-      <TextBlock Text="Connection: usb (through the Windows queue named above) or tcp://IP:9100 for a networked QL-1060N" TextWrapping="Wrap" />
-      <TextBox x:Name="TargetInput" Watermark="usb  or  tcp://192.168.1.115:9100" />
-      <TextBlock Text="Model" />
-      <ComboBox x:Name="ModelBox" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="QL-800 (also QL-810W / 810Wc / 820NWB)" Tag="QL-800" />
-        <ComboBoxItem Content="QL-500 (also QL-550)" Tag="QL-500" />
-        <ComboBoxItem Content="QL-1060N" Tag="QL-1060N" />
-      </ComboBox>
-      <StackPanel x:Name="Advanced1060Panel" Spacing="6">
-        <TextBlock Text="Advanced (QL-1060N raster)" FontWeight="SemiBold" Margin="0,4,0,0" />
-        <TextBlock Text="Raster left margin, in pins on the 1296-pin head (default 56). Mirror horizontally is on by default — this printer's 1296-pin head writes the 62 mm row reversed. The official manual lists margin 544, which printed only ~208 dots at one end of the label." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
-        <TextBox x:Name="LeftPinsInput" Watermark="56" />
-        <CheckBox x:Name="MirrorBox" Content="Mirror horizontally" />
-      </StackPanel>
-    </StackPanel>
-
-    <StackPanel x:Name="PaperPanel" Spacing="8">
-      <TextBlock Text="Label / paper" TextWrapping="Wrap" />
-      <ComboBox x:Name="PaperBox" HorizontalAlignment="Stretch">
-        <ComboBoxItem Content="Letter – ticket at actual size, top-left of the page (inkjet)" Tag="letter" />
-        <ComboBoxItem Content="Label – 62 mm continuous DK-22205, 62 × 85 mm ticket" Tag="label" />
-        <ComboBoxItem Content="DK-11209 – 62 × 29 mm die-cut address label" Tag="dk11209" />
-      </ComboBox>
-      <TextBlock Text="Direct (QL raster) uses Label (DK-22205) or DK-11209. Letter is for the Windows inkjet path (Direct treats it as DK-22205). The loaded roll must match, or the QL flashes red." TextWrapping="Wrap" FontSize="11" Foreground="#64748b" />
-    </StackPanel>
-
     <CheckBox x:Name="AutoPrintBox" Content="Print a ticket automatically after each weigh-in" />
     <CheckBox x:Name="UpdatesBox" Content="Tell me when a newer version of this app is available" />
 
-    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
-      <Button x:Name="TestButton" Content="Test print" />
-      <Button x:Name="CalibrateButton" Content="Print calibration pattern" />
-    </StackPanel>
-    <TextBlock x:Name="TestText" TextWrapping="Wrap" />
+    <TextBlock Text="Printer connection, model, label size, Test print and the calibration pattern are in Setup → Printer (this laptop), in Admin mode." FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
 
     <TextBlock x:Name="DataDirText" FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">

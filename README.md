@@ -263,10 +263,11 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
 - **Tournament day** uses a **Brother QL-800** (USB) or **QL-1060N** (network) with **62 mm DK-22205** tape. For near-instant printing, helper **v1.1.0** supports `mode = direct`: the site sends a 300 dpi PNG and the helper writes Brother raster commands (RAW to the Windows queue for USB, or raw TCP port 9100 for the QL-1060N). The Sumatra path (`printer = Brother QL-800` and `paper = label`) remains the default and the fallback. Setup examples and how to find the QL-1060N’s IP are in [print-helper/README.md](print-helper/README.md).
 - If the helper is not running, the site **falls back** to the browser print dialog. You can leave
   `--kiosk-printing` on the Chrome shortcut for that fallback.
-- The Weigh-in screen shows **Printer: … ready** or **Using browser print**, with a **Test print** button and a
-  **Local print helper** checkbox (saved on that laptop).
+- The Weigh-in screen shows **Printer: … ready** or **Using browser print**. The printer settings — **Ticket format**,
+  the **Local print helper** checkbox and **Test print** — are in **Setup → Printer (this laptop)** (Admin mode, so they
+  need the admin PIN once per laptop; saved in that browser only).
 
-- **Ticket format** (drop-down on the Weigh-in screen, saved on that laptop only) chooses the label size. The default
+- **Ticket format** (drop-down in Setup → Printer (this laptop), saved on that laptop only) chooses the label size. The default
   is **DK-22205 62×85 mm continuous** (unchanged). Pick **DK-11209 62×29 mm die-cut** on a laptop that prints to a
   QL-500 (or another QL) loaded with DK-11209 labels.
 - **Auto-print tickets** (checkbox on the Weigh-in screen) is **on** by default and saved per laptop. Turn it
@@ -303,7 +304,7 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
    then Print. Chrome remembers these for the site.
 5. **Preferred silent printing:** install the [local print helper](print-helper/README.md) (SumatraPDF + the
    Windows zip from Releases, then `install-startup.ps1`). The Weigh-in screen should say the printer is ready;
-   use **Test print**. You do **not** need `--kiosk-printing` while the helper is running.
+   use **Test print** (Setup → Printer). You do **not** need `--kiosk-printing` while the helper is running.
 6. **Fallback silent printing (no helper):** browsers always show the print dialog unless they're started with
    `--kiosk-printing`. You can keep this shortcut even after installing the helper; it is only used if the helper
    is not running. Make a desktop shortcut for the weigh station:
@@ -317,7 +318,7 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
      (step 4), so set those first. If tickets come out tiny or blank, open the dialog once without the flag and
      re-check Margins None / paper 62mm.
    - Optional: add `--kiosk` too for a full-screen station (exit with Alt+F4).
-7. Test: click **Test print**, then weigh a test fish. A ticket should print with no dialog, and the cursor should go back to the number box.
+7. Test: click **Test print** (Setup → Printer), then weigh a test fish. A ticket should print with no dialog, and the cursor should go back to the number box.
 
 On a Mac or Linux laptop the flag is the same, e.g.
 `open -na "Google Chrome" --args --kiosk-printing --user-data-dir=$HOME/IceFishWeigh https://twinrig.github.io/ice-fishing-tracker/?tab=weighin`.
@@ -329,11 +330,11 @@ labels. Brave and Chrome (Chromium) work the same way.
 
 1. In Windows **Printers & scanners** → **Brother QL-500** → Printing preferences, set the paper size to
    **2-3/7" × 1-1/7"** (62 × 29 mm). Set the same size under Printer properties → Advanced → Printing Defaults.
-2. Open the live site, sign in, and go to the **Weigh-in** tab.
+2. Open the live site, sign in, switch to **Admin** mode (PIN) and go to the **Setup** tab → **Printer (this laptop)**.
 3. Set **Ticket format** to **DK-11209 62×29 mm die-cut** (saved on this laptop only). Leave other laptops on
    **DK-22205 62×85 mm continuous** if they still print 62×85 mm tape.
 4. To print from the browser to the Windows driver, uncheck **Local print helper** (or leave it off if the helper is
-   not running). Click **Test print**.
+   not running). Click **Test print**; then switch back to Normal mode for the Weigh-in tab.
 5. In the browser print dialog: printer **Brother QL-500**, paper **2-3/7" × 1-1/7"** (62 × 29 mm), **Margins: None**,
    **Scale: 100%**, and turn **Headers and footers** off. Print. Chromium remembers these for the site.
 6. After printing, hold the label with the 62 mm side vertical; the logo should be at the top and the text upright.

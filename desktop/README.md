@@ -17,7 +17,7 @@ Version 0.2.6 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Aval
 3. Double-click `IceFishWeighIn.exe`. Windows SmartScreen may say "Windows protected your PC" because the
    app isn't code-signed: click **More info → Run anyway**.
 4. Sign in with the **same staff email and password as the website** (a Normal or Admin account).
-5. Pick the tournament at the top, then open **Settings** and set the station name and printer (below).
+5. Pick the tournament at the top, then open **Settings** and set the station name. Switch to **Admin mode** (PIN) and open **Setup → Printer (this laptop)** to set the printer (below).
 
 To update: close the app, replace `IceFishWeighIn.exe` with the new one. Settings and any weigh-ins
 waiting to upload are kept (they live in `%LOCALAPPDATA%\IceFishWeighIn`, not next to the exe).
@@ -81,18 +81,21 @@ mode the **Issues** tab lists every report (red badge = open ones) with status, 
 
 ## Printer settings
 
-Open **Settings** (top right). Everything is saved in `%LOCALAPPDATA%\IceFishWeighIn\settings.json`.
+Everything is saved on this laptop in `%LOCALAPPDATA%\IceFishWeighIn\settings.json` (not tournament data).
+
+- **Setup → Printer (this laptop)** (Admin mode, so it needs the admin PIN): printing mode, Windows printer name, connection, model, QL-1060N advanced options, label / paper, **Test print** and **Print calibration pattern**. Click **Save printer settings**.
+- **Settings** (top right, any signed-in user): station name, *print a ticket automatically*, and the update check.
 
 | Setting | What to put |
 |---|---|
-| Station name | Printed on tickets, e.g. `A` |
+| Station name (Settings) | Printed on tickets, e.g. `A` |
 | Printing | **Direct** (Brother QL, fastest) · **Windows printer driver** (any printer, e.g. the MFC inkjet) · **Off** |
 | Windows printer name | Exactly as in Windows **Settings → Bluetooth & devices → Printers & scanners** |
 | Connection (Direct) | `usb` = send through the Windows queue named above · `tcp://IP:9100` = network QL-1060N |
 | Model (Direct) | `QL-800` (also QL-810W/810Wc/820NWB), `QL-500` (also QL-550), or `QL-1060N` |
 | Label / paper | `Letter` = ticket at actual size, top-left of a letter page (inkjet) · `Label` = 62 mm continuous **DK-22205**, 62×85 mm ticket · **DK-11209** = 62×29 mm die-cut address label. Direct (QL raster) uses Label or DK-11209; Letter is treated as DK-22205. The loaded roll must match, or the QL flashes red. |
 
-Use **Test print** in Settings to check before the first fish.
+Use **Test print** in Setup → Printer to check before the first fish (it prints with what is on screen, even before you save).
 
 **Alpha testing on the MFC-J5010DW inkjet:** Printing = Windows printer driver,
 printer = `Brother MFC-J5010DW Printer`, Paper = Letter.
@@ -125,7 +128,7 @@ downward — same hold, now upright left to right. The calibration pattern and D
 unchanged. Switch back to **Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in
 and need continuous tape — the app will refuse to print a card while DK-11209 is selected.
 
-A **Print calibration pattern** button in Settings (Direct mode only) sends a 696×271 test label
+A **Print calibration pattern** button in Setup → Printer (Direct mode only) sends a 696×271 test label
 (1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)
 so you can see which pins printed and whether the image is mirrored. Load the DK-11209 roll first.
 
@@ -134,7 +137,7 @@ DK-11209). A v0.2.2 calibration print on this QL-1060N showed the media at the o
 1296-pin head (pins 56–751). A v0.2.3 print with left margin 56 and **Mirror horizontally** on filled
 the label correctly with unmirrored text, so the 1060N head row is reversed. The app therefore packs
 56+696+544, mirrored, by default — including DK-22205 continuous and tickets/badge cards. QL-800 stays
-12+696+12, unmirrored; QL-500 uses the same pin table with the row mirrored. Settings has two Advanced (QL-1060N) options — **Raster left margin (pins)**
+12+696+12, unmirrored; QL-500 uses the same pin table with the row mirrored. Setup → Printer has two Advanced (QL-1060N) options — **Raster left margin (pins)**
 (default 56) and **Mirror horizontally** (default on). Existing settings.json files that lack those
 keys get the same defaults; an explicit saved value is kept.
 
