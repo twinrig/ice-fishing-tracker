@@ -7,10 +7,9 @@
     <TextBlock Text="Station name (printed on tickets)" FontWeight="SemiBold" />
     <TextBox x:Name="StationInput" MaxLength="40" Watermark="e.g. A" />
 
-    <CheckBox x:Name="AutoPrintBox" Content="Print a ticket automatically after each weigh-in" />
     <CheckBox x:Name="UpdatesBox" Content="Tell me when a newer version of this app is available" />
 
-    <TextBlock Text="Printer connection, model, label size, Test print and the calibration pattern are in Setup → Printer (this laptop), in Admin mode." FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
+    <TextBlock Text="Printer settings, including auto-print, Test print and the calibration pattern, are in Setup → Printer (this laptop), in Admin mode." FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
 
     <TextBlock x:Name="DataDirText" FontSize="11" Foreground="#64748b" TextWrapping="Wrap" Margin="0,8,0,0" />
     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,8,0,0">

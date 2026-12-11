@@ -287,7 +287,7 @@
 
     <div class="bg-white rounded-xl shadow p-6" id="printerSetupCard">
       <h3 class="font-semibold mb-1">Printer (this laptop)</h3>
-      <p class="text-xs text-slate-500 mb-3">Saved in this browser on this laptop only (not tournament data); changes apply immediately. Auto-print and Reprint last ticket stay on the Weigh-in tab.</p>
+      <p class="text-xs text-slate-500 mb-3">Saved in this browser on this laptop only (not tournament data); changes apply immediately. Reprint actions stay on the Weigh-in tab.</p>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm [&>*]:min-w-0">
         <label class="block">Ticket format
           <select id="ticketFormat" onchange="setTicketFormat(this.value)" class="mt-1 w-full border rounded px-3 py-2">
@@ -296,6 +296,9 @@
           </select></label>
         <div class="block">Local print helper
           <label class="mt-1 flex items-center gap-2 border rounded px-3 py-2"><input type="checkbox" id="usePrintHelper" checked onchange="setUsePrintHelper(this.checked)"> Use the helper on this PC when it is running</label></div>
+      </div>
+      <div class="mt-3 text-sm">
+        <label class="flex items-center gap-2" title="Saved on this laptop only"><input type="checkbox" id="autoPrint" checked onchange="setAutoPrint(this.checked)"> Auto-print tickets</label>
       </div>
       <div class="flex flex-wrap items-center gap-3 mt-3 text-sm">
         <span id="printerStatusSetup" class="text-slate-600">Checking printer…</span>
@@ -432,8 +435,7 @@
           <input id="weightLbs" type="number" inputmode="decimal" min="0.01" max="500" step="0.01" placeholder="e.g. 2.35" class="w-full border rounded px-3 py-2 text-lg" onkeydown="if(event.key==='Enter') submitWeighIn()">
           <button onclick="submitWeighIn()" class="w-full bg-green-600 text-white py-3 rounded-lg font-semibold">Submit & Print Ticket</button>
         </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 mt-3 text-sm">
-          <label class="flex items-center gap-2" title="Saved on this laptop only"><input type="checkbox" id="autoPrint" checked onchange="setAutoPrint(this.checked)"> Auto-print tickets</label>
+        <div class="flex flex-wrap items-center justify-end gap-2 mt-3 text-sm">
           <button id="reprintLastBtn" onclick="reprintLastTicket()" class="border px-3 py-1.5 rounded-lg disabled:opacity-40" disabled>🖨 Reprint last ticket</button>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 mt-2 text-sm">

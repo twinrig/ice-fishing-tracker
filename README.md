@@ -264,13 +264,13 @@ It is a small program that runs only on that PC (`127.0.0.1`). Full install, tes
 - If the helper is not running, the site **falls back** to the browser print dialog. You can leave
   `--kiosk-printing` on the Chrome shortcut for that fallback.
 - The Weigh-in screen shows **Printer: … ready** or **Using browser print**. The printer settings — **Ticket format**,
-  the **Local print helper** checkbox and **Test print** — are in **Setup → Printer (this laptop)** (Admin mode, so they
+  the **Local print helper** checkbox, **Auto-print tickets** and **Test print** — are in **Setup → Printer (this laptop)** (Admin mode, so they
   need the admin PIN once per laptop; saved in that browser only).
 
 - **Ticket format** (drop-down in Setup → Printer (this laptop), saved on that laptop only) chooses the label size. The default
   is **DK-22205 62×85 mm continuous** (unchanged). Pick **DK-11209 62×29 mm die-cut** on a laptop that prints to a
   QL-500 (or another QL) loaded with DK-11209 labels.
-- **Auto-print tickets** (checkbox on the Weigh-in screen) is **on** by default and saved per laptop. Turn it
+- **Auto-print tickets** (checkbox in Setup → Printer (this laptop)) is **on** by default and saved per laptop. Turn it
   off on a laptop with no printer.
 - **🖨 Reprint last ticket** reprints the last ticket from this laptop. Any older ticket: **Find / edit tickets**
   → open it → **Reprint**. Reprints are marked "REPRINT".

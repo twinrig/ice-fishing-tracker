@@ -83,8 +83,8 @@ mode the **Issues** tab lists every report (red badge = open ones) with status, 
 
 Everything is saved on this laptop in `%LOCALAPPDATA%\IceFishWeighIn\settings.json` (not tournament data).
 
-- **Setup → Printer (this laptop)** (Admin mode, so it needs the admin PIN): printing mode, Windows printer name, connection, model, QL-1060N advanced options, label / paper, **Test print** and **Print calibration pattern**. Click **Save printer settings**.
-- **Settings** (top right, any signed-in user): station name, *print a ticket automatically*, and the update check.
+- **Setup → Printer (this laptop)** (Admin mode, so it needs the admin PIN): printing mode, Windows printer name, connection, model, QL-1060N advanced options, label / paper, *print a ticket automatically after each weigh-in*, **Test print** and **Print calibration pattern**. Click **Save printer settings**.
+- **Settings** (top right, any signed-in user): station name and the update check.
 
 | Setting | What to put |
 |---|---|

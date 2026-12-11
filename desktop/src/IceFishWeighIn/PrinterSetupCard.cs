@@ -6,9 +6,9 @@ using static IceFishWeighIn.Ui;
 namespace IceFishWeighIn;
 
 /// <summary>Setup tab card "Printer (this laptop)": print mode, Windows printer, direct connection, QL model,
-/// QL-1060N raster options, label/paper, Test print and Print calibration pattern. These are saved in this
+/// QL-1060N raster options, label/paper, auto-print, Test print and Print calibration pattern. These are saved in this
 /// laptop's settings.json (not tournament data) – same keys and defaults as the old Settings window.
-/// Station name, auto-print and the update check stay in the Settings window.</summary>
+/// Station name and the update check stay in the Settings window.</summary>
 sealed class PrinterSetupCard : UserControl
 {
     readonly WeighInService _svc;
@@ -26,6 +26,7 @@ sealed class PrinterSetupCard : UserControl
         new("label", "Label – 62 mm continuous DK-22205, 62 × 85 mm ticket"),
         new("dk11209", "DK-11209 – 62 × 29 mm die-cut address label")], "letter");
     readonly StackPanel _directPanel, _advancedPanel, _paperPanel;
+    readonly CheckBox _autoPrint = new() { Content = "Print a ticket automatically after each weigh-in" };
     readonly Button _test, _calibrate;
     readonly TextBlock _msg = Msg();
 
@@ -46,10 +47,10 @@ sealed class PrinterSetupCard : UserControl
         _calibrate = Btn("Print calibration pattern", () => Test(calibration: true));
 
         var body = Col(8,
-            Hint("Saved on this laptop only (not tournament data). Station name, auto-print and the update check are in the header's Settings window."),
+            Hint("Saved on this laptop only (not tournament data). Station name and the update check are in the header's Settings window."),
             Text("Printing", 13, true), _mode,
             Text("Windows printer name (exactly as in Settings → Printers & scanners)", 13, true), _printer,
-            _directPanel, _paperPanel,
+            _directPanel, _paperPanel, _autoPrint,
             Row(Btn("Save printer settings", Save, "primary"), _test, _calibrate), _msg);
         Content = Card(body, "Printer (this laptop)");
 
@@ -70,6 +71,7 @@ sealed class PrinterSetupCard : UserControl
         _pins.Text = f.LeftPins;
         _mirror.IsChecked = f.Mirror;
         SelectTag(_paper, f.Paper);
+        _autoPrint.IsChecked = _svc.Settings.AutoPrint;
         _msg.Text = "";
         UpdateVisibility();
     }
@@ -94,6 +96,7 @@ sealed class PrinterSetupCard : UserControl
     {
         if (!_svc.AdminMode) { Say(_msg, "Admin only", false); return; }
         if (Form().Apply(_svc.Settings, out var ns) is { } err) { Say(_msg, err, false); return; }
+        ns.AutoPrint = _autoPrint.IsChecked == true;
         _svc.SaveSettings(ns);
         Say(_msg, "Printer settings saved on this laptop.");
         _saved();
