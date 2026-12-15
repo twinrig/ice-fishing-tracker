@@ -124,6 +124,26 @@ public static class Divisions
         return a[0] - b[0] - ((a[1] < b[1] || (a[1] == b[1] && a[2] < b[2])) ? 1 : 0);
     }
 
+    /// <summary>Tournament event date: the same input formats as <see cref="ParseBirthDate"/>, normalized to
+    /// YYYY-MM-DD, invalid dates rejected. Unlike a birth date there is no age limit and future dates are fine
+    /// (a 2027 event date is not "an age over 120"). A 2-digit year means 2000+YY.</summary>
+    public static (string? date, string? error) ParseEventDate(string? raw)
+    {
+        var s = (raw ?? "").Trim();
+        if (s.Length == 0) return (null, null);
+        int y, m, d; Match k;
+        if ((k = Regex.Match(s, @"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$")).Success)
+        { y = int.Parse(k.Groups[1].Value); m = int.Parse(k.Groups[2].Value); d = int.Parse(k.Groups[3].Value); }
+        else if ((k = Regex.Match(s, @"^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})$")).Success)
+        {
+            m = int.Parse(k.Groups[1].Value); d = int.Parse(k.Groups[2].Value); y = int.Parse(k.Groups[3].Value);
+            if (k.Groups[3].Value.Length == 2) y += 2000;
+        }
+        else return (null, $"\"{s}\" isn't a date format I recognize (use YYYY-MM-DD or M/D/YYYY)");
+        if (m < 1 || m > 12 || d < 1 || y < 1 || d > DateTime.DaysInMonth(Math.Clamp(y, 1, 9999), m)) return (null, $"\"{s}\" isn't a real date");
+        return ($"{y:D4}-{m:D2}-{d:D2}", null);
+    }
+
     /// <summary>YYYY-MM-DD (or / .), M/D/YYYY, MM/DD/YYYY, M/D/YY (US month-first). Returns (date, error).</summary>
     public static (string? date, string? error) ParseBirthDate(string? raw, string asOf)
     {

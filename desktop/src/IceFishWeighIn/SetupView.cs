@@ -201,7 +201,7 @@ sealed class SetupView : UserControl
     {
         err = null;
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        var (d, e) = Divisions.ParseBirthDate(raw, "9999-12-31");
+        var (d, e) = Divisions.ParseEventDate(raw);
         if (e != null) err = "Event date: " + e.Replace("birth date ", "");
         return d;
     }
