@@ -75,10 +75,16 @@ public sealed class ImportItem
     public string? Division { get; set; }
     public bool OverallOnly { get; set; }
     public string? IgnoredId { get; set; }
+    /// <summary>First or last name starts with "Test": flagged and skipped by default.</summary>
+    public bool Test { get; set; }
 }
 
 public sealed class ImportPlan
 {
+    static readonly string[] FirstHeaders = ["firstname", "first", "givenname", "fname"];
+    static readonly string[] LastHeaders = ["lastname", "last", "surname", "familyname", "lname"];
+    public static string NormalizeHeader(string? x) => new((x ?? "").ToLowerInvariant().Where(c => c is >= 'a' and <= 'z').ToArray());
+
     public List<ImportItem> Items { get; } = [];
     public string AsOf { get; set; } = "";
     public string? IdHeader { get; set; }
@@ -95,24 +101,53 @@ public sealed class ImportPlan
         var plan = new ImportPlan();
         var rows = Csv.Parse(text);
         if (rows.Count < 2) { error = "CSV appears empty or missing header."; return plan; }
-        var h = rows[0].Select(x => new string(x.ToLowerInvariant().Where(c => c is >= 'a' and <= 'z').ToArray())).ToList();
-        int Idx(params string[] names) => h.FindIndex(names.Contains);
-        int bi = Idx("birthdate", "dob", "dateofbirth", "birthday", "bday", "born");
-        int ni = h.FindIndex(x => x.Contains("name")); if (ni == bi && ni >= 0) ni = h.FindIndex(ni + 1, x => x.Contains("name"));
-        int yi = Idx("age", "ageyears", "years");
-        int ai = h.FindIndex(x => x.Contains("division") || x.Contains("group"));
-        int ei = Idx("email", "emailaddress", "mail"), pi = Idx("phone", "phonenumber", "cell", "cellphone", "mobile");
-        int hi = h.FindIndex(x => System.Text.RegularExpressions.Regex.IsMatch(x, "^(holetickets?|holes|numberofholes|holecount|tickettype|ticket|tickets)$"));
-        int ci = Idx("id", "code", "participantid", "participantcode", "number");
-        if (ni == -1) { error = "CSV must have a \"name\" column."; return plan; }
+        // Same header matching as the web's buildImportPlan(): lower-case, letters only. Registration-system exports
+        // prefix headers ("Ticket: First Name", "Order: Phone Number"); a leading "ticket"/"order" is dropped only when
+        // the plain header doesn't match, so formats that work today keep working. Empty header columns are ignored.
+        var h = rows[0].Select(NormalizeHeader).ToList();
+        static string Bare(string x) => System.Text.RegularExpressions.Regex.Replace(x, "^(ticket|order)(?=[a-z])", "");
+        int Find(Func<string, bool> pred)
+        {
+            int i = h.FindIndex(x => x.Length > 0 && pred(x));
+            if (i == -1) i = h.FindIndex(x => x.Length > 0 && Bare(x) != x && pred(Bare(x)));
+            return i;
+        }
+        int Any(params string[] names) => Find(names.Contains);
+        int bi = Any("birthdate", "dob", "dateofbirth", "birthday", "bday", "born");
+        int fi = Any("firstname", "first", "givenname", "fname"), li = Any("lastname", "last", "surname", "familyname", "lname");
+        // A full-name column contains "name" but isn't a first/last-name column.
+        bool IsPart(string x) => x.Length > 0 && (FirstHeaders.Contains(x) || LastHeaders.Contains(x)
+            || (Bare(x) != x && (FirstHeaders.Contains(Bare(x)) || LastHeaders.Contains(Bare(x)))));
+        bool NamePred(string x) => x.Contains("name") && !IsPart(x);
+        int ni = h.FindIndex(x => x.Length > 0 && NamePred(x)); if (ni == bi && ni >= 0) ni = h.FindIndex(ni + 1, x => x.Length > 0 && NamePred(x));
+        if (ni == -1)
+        {
+            ni = h.FindIndex(x => x.Length > 0 && Bare(x) != x && NamePred(Bare(x)));
+            if (ni == bi && ni >= 0) ni = h.FindIndex(ni + 1, x => x.Length > 0 && Bare(x) != x && NamePred(Bare(x)));
+        }
+        bool splitName = ni == -1 && (fi >= 0 || li >= 0);
+        int yi = Any("age", "ageyears", "years");
+        int ai = Find(x => x.Contains("division") || x.Contains("group"));
+        int ei = Any("email", "emailaddress", "mail"), pi = Any("phone", "phonenumber", "cell", "cellphone", "mobile");
+        int hi = Find(x => System.Text.RegularExpressions.Regex.IsMatch(x, "^(holetickets?|holes|numberofholes|holecount|tickettype|ticket|tickets|items?|itemname|ticketname|product|products)$"));
+        int ci = Any("id", "code", "participantid", "participantcode", "number");
+        if (ni == -1 && !splitName) { error = "CSV must have a \"name\" column (or \"first name\" / \"last name\" columns)."; return plan; }
         plan.AsOf = Divisions.AsOfDate(t);
         var seen = new HashSet<Guid>(existing);
         string Cell(List<string> r, int i) => i >= 0 && i < r.Count ? r[i].Trim() : "";
         foreach (var (r, n) in rows.Skip(1).Select((r, n) => (r, n)))
         {
-            var item = new ImportItem { Line = n + 2, Name = Cell(r, ni) };
+            var first = splitName && fi >= 0 ? Cell(r, fi) : "";
+            var last = splitName && li >= 0 ? Cell(r, li) : "";
+            var item = new ImportItem { Line = n + 2, Name = splitName ? string.Join(" ", new[] { first, last }.Where(x => x.Length > 0)) : Cell(r, ni) };
             plan.Items.Add(item);
             if (item.Name.Length == 0) { item.Status = "skip"; item.Warnings.Add("no name – skipped"); continue; }
+            // Test entries (e.g. "Test 1A"): first or last name starts with "Test". Skipped by default.
+            var parts = splitName ? [first, last] : item.Name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Any(x => x.StartsWith("test", StringComparison.OrdinalIgnoreCase)))
+            {
+                item.Test = true; item.Status = "skip"; item.Warnings.Add("looks like a test entry – skipped"); continue;
+            }
             if (Cell(r, ci).Length > 0) item.IgnoredId = Cell(r, ci);
             item.Email = Cell(r, ei) is { Length: > 0 } e ? e : null;
             item.Phone = Cell(r, pi) is { Length: > 0 } p ? p : null;

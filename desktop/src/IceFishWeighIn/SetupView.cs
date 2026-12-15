@@ -232,6 +232,8 @@ sealed class SetupView : UserControl
         var lines = new List<string> { $"{plan.Items.Count} rows • {news.Count} to import • {plan.Items.Count - news.Count} skipped • {warned} with warnings • ages as of {plan.AsOf}{(t.EventDate != null ? " (event date)" : " (today – no event date set)")}" };
         if (plan.IdHeader != null) lines.Add($"Note: the file's “{plan.IdHeader}” column is ignored{(plan.IdsIgnored > 0 ? $" ({plan.IdsIgnored} value{(plan.IdsIgnored == 1 ? "" : "s")})" : "")} – participant numbers are always assigned automatically.");
         if (plan.DivHeader != null) lines.Add($"Note: the file's “{plan.DivHeader}” column is ignored – everyone is in Overall and kids are placed in their youth division from their age.");
+        var tests = plan.Items.Count(p => p.Test);
+        if (tests > 0) lines.Add($"{tests} row{(tests == 1 ? "" : "s")} look{(tests == 1 ? "s" : "")} like a test entry (a name starts with “Test”) – skipped.");
         if (plan.NoEmailCol || plan.NoPhoneCol) lines.Add($"This file has no {string.Join(" or ", new[] { plan.NoEmailCol ? "email" : null, plan.NoPhoneCol ? "phone" : null }.Where(x => x != null))} column – email and phone are required for every angler.");
         _importSummary.Text = string.Join("\n", lines);
         _importRows.Children.Clear();

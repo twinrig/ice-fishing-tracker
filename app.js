@@ -804,6 +804,8 @@ async function tournamentStillExists(tid) {
   return error ? true : !!data; // on errors assume it exists (offline etc.)
 }
 
+const FIRST_HEADERS = ['firstname', 'first', 'givenname', 'fname'], LAST_HEADERS = ['lastname', 'last', 'surname', 'familyname', 'lname'];
+function normalizeHeader(x) { return String(x ?? '').toLowerCase().replace(/[^a-z]/g, ''); }
 function headerIndex(headers, ...names) { return headers.findIndex(h => names.includes(h)); }
 function readFile(input) {
   return new Promise((res, rej) => { const f = input.files[0]; if (!f) return rej(new Error('Please select a CSV file.')); const r = new FileReader(); r.onload = e => res(e.target.result); r.onerror = rej; r.readAsText(f); });
@@ -845,20 +847,37 @@ function parseBirthDate(raw, asOf) {
 async function buildImportPlan(text, t, existing) {
   const rows = parseCSV(text);
   if (rows.length < 2) return { error: 'CSV appears empty or missing header.' };
-  const h = rows[0].map(x => x.toLowerCase().replace(/[^a-z]/g, ''));
-  const bi = headerIndex(h, 'birthdate', 'dob', 'dateofbirth', 'birthday', 'bday', 'born');
-  const ni = h.findIndex((x, i) => x.includes('name') && i !== bi), yi = headerIndex(h, 'age', 'ageyears', 'years');
-  const ai = h.findIndex(x => x.includes('division') || x.includes('group')); // ignored: divisions are automatic
-  const ei = headerIndex(h, 'email', 'emailaddress', 'mail'), pi = headerIndex(h, 'phone', 'phonenumber', 'cell', 'cellphone', 'mobile');
-  const hi = h.findIndex(x => /^(holetickets?|holes|numberofholes|holecount|tickettype|ticket|tickets)$/.test(x));
-  const ci = headerIndex(h, 'id', 'code', 'participantid', 'participantcode', 'number'); // ignored: numbers are always assigned
-  if (ni === -1) return { error: 'CSV must have a "name" column.' };
+  // Header matching: lower-case, letters only ("Ticket: Age" -> "ticketage"). Registration-system exports prefix
+  // headers with the object, e.g. "Ticket: First Name" / "Order: Phone Number"; a leading "ticket"/"order" is dropped
+  // only when the plain header doesn't match, so formats that work today keep working. Empty header columns are ignored.
+  const h = rows[0].map(normalizeHeader);
+  const bare = x => x.replace(/^(ticket|order)(?=[a-z])/, '');
+  const find = (pred) => { let i = h.findIndex(x => x !== '' && pred(x)); if (i === -1) i = h.findIndex(x => x !== '' && bare(x) !== x && pred(bare(x))); return i; };
+  const any = (...names) => find(x => names.includes(x));
+  const bi = any('birthdate', 'dob', 'dateofbirth', 'birthday', 'bday', 'born');
+  const fi = any('firstname', 'first', 'givenname', 'fname'), li = any('lastname', 'last', 'surname', 'familyname', 'lname');
+  // A full-name column contains "name" but isn't a first/last-name column ("firstname"/"ticketlastname" contain "name" too).
+  const isPart = x => x !== '' && (FIRST_HEADERS.includes(x) || LAST_HEADERS.includes(x) || ((bare(x) !== x) && (FIRST_HEADERS.includes(bare(x)) || LAST_HEADERS.includes(bare(x)))));
+  const namePred = x => x.includes('name') && !isPart(x);
+  let ni = h.findIndex((x, i) => x !== '' && i !== bi && namePred(x));
+  if (ni === -1) ni = h.findIndex((x, i) => x !== '' && i !== bi && bare(x) !== x && namePred(bare(x)));
+  const splitName = ni === -1 && (fi >= 0 || li >= 0);
+  const yi = any('age', 'ageyears', 'years');
+  const ai = find(x => x.includes('division') || x.includes('group')); // ignored: divisions are automatic
+  const ei = any('email', 'emailaddress', 'mail'), pi = any('phone', 'phonenumber', 'cell', 'cellphone', 'mobile');
+  const hi = find(x => /^(holetickets?|holes|numberofholes|holecount|tickettype|ticket|tickets|items?|itemname|ticketname|product|products)$/.test(x));
+  const ci = any('id', 'code', 'participantid', 'participantcode', 'number'); // ignored: numbers are always assigned
+  if (ni === -1 && !splitName) return { error: 'CSV must have a "name" column (or "first name" / "last name" columns).' };
   const asOf = asOfDate(t), seen = new Set(existing), plan = [];
   for (const [n, r] of rows.slice(1).entries()) {
-    const name = (r[ni] || '').trim();
+    const first = splitName && fi >= 0 ? (r[fi] || '').trim() : '', last = splitName && li >= 0 ? (r[li] || '').trim() : '';
+    const name = splitName ? [first, last].filter(Boolean).join(' ') : (r[ni] || '').trim();
     const item = { line: n + 2, name, warnings: [], status: 'new' };
     plan.push(item);
     if (!name) { item.status = 'skip'; item.warnings.push('no name – skipped'); continue; }
+    // Test entries (e.g. "Test 1A"): first or last name starts with "Test". Skipped by default.
+    const parts = splitName ? [first, last] : name.split(/\s+/);
+    if (parts.some(x => /^test/i.test(x))) { item.test = true; item.status = 'skip'; item.warnings.push('looks like a test entry – skipped'); continue; }
     item.code = null; // participant numbers are always assigned by the server
     if (ci >= 0 && (r[ci] || '').trim()) item.ignoredId = r[ci].trim();
     item.email = ei >= 0 ? (r[ei] || '').trim() || null : null; item.phone = pi >= 0 ? (r[pi] || '').trim() || null : null;
@@ -901,12 +920,13 @@ async function previewParticipantsCSV() {
   const res = await buildImportPlan(text, S.t, S.participants.map(p => p.id));
   if (res.error) { cancelImport(); return msg('importMsg', res.error, false); }
   S.importPlan = res;
-  const plan = res.plan, newRows = plan.filter(p => p.status === 'new'), warned = newRows.filter(p => p.warnings.length);
+  const plan = res.plan, newRows = plan.filter(p => p.status === 'new'), warned = newRows.filter(p => p.warnings.length), tests = plan.filter(p => p.test);
   $('importMsg').textContent = '';
   $('importSummary').innerHTML = `${plan.length} rows • <b>${newRows.length} to import</b> • ${plan.length - newRows.length} skipped • `
     + `<span class="${warned.length ? 'text-amber-700 font-medium' : ''}">${warned.length} with warnings</span> • ages as of ${esc(res.asOf)}${S.t.event_date ? ' (event date)' : ' (today – no event date set)'}`
     + (res.idHeader ? `<div class="mt-1 text-slate-600">Note: the file's “${esc(res.idHeader)}” column is ignored${res.idsIgnored ? ` (${res.idsIgnored} value${res.idsIgnored === 1 ? '' : 's'})` : ''} – participant numbers are always assigned automatically.</div>` : '')
     + (res.divHeader ? `<div class="mt-1 text-slate-600">Note: the file's “${esc(res.divHeader)}” column is ignored – everyone is in Overall and kids are placed in their youth division from their age.</div>` : '')
+    + (tests.length ? `<div class="mt-1 text-amber-700 font-medium">${tests.length} row${tests.length === 1 ? '' : 's'} look${tests.length === 1 ? 's' : ''} like a test entry (a name starts with “Test”) – skipped.</div>` : '')
     + (res.noEmailCol || res.noPhoneCol ? `<div class="mt-1 text-amber-700 font-medium">This file has no ${[res.noEmailCol && 'email', res.noPhoneCol && 'phone'].filter(Boolean).join(' or ')} column – email and phone are required for every angler.</div>` : '');
   $('importRows').innerHTML = plan.map(p => `<tr class="border-t ${p.status !== 'new' ? 'text-slate-400' : p.warnings.length ? 'bg-amber-50' : ''}">
       <td class="p-1">${p.line}</td><td class="p-1">${esc(p.name)}</td><td class="p-1">${esc(p.ageRaw || '')}</td><td class="p-1">${esc(p.birthRaw || '')}</td>
