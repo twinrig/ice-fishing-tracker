@@ -36,7 +36,50 @@ public sealed class Tournament
     public int? ScreenScrollSpeed { get; set; }
     public int? ScreenPauseSeconds { get; set; }
     public string? HeaderImageUrl { get; set; }
+    /// <summary>Prizes per age group ("Adult" and each youth division): {"Adult": {"count": 15, "prizes": [...]}}.
+    /// Null when the database doesn't have the age_group_prizes column yet; {} = no prizes.</summary>
+    public Dictionary<string, PrizeSet>? AgeGroupPrizes { get; set; }
     public override string ToString() => $"{Name} ({Year}){(Status == "active" ? " • live" : "")}";
+}
+
+public sealed class PrizeSet
+{
+    public int Count { get; set; }
+    public List<string>? Prizes { get; set; }
+}
+
+public static class Prizes
+{
+    public const string Default = "Prize Winner";
+    public const int Max = 100;
+    public const string Adult = "Adult";
+
+    public static PrizeSet Norm(PrizeSet? v)
+    {
+        int count = Math.Clamp(v?.Count ?? 0, 0, Max);
+        var src = v?.Prizes ?? [];
+        return new PrizeSet { Count = count, Prizes = Enumerable.Range(0, count).Select(i => i < src.Count && !string.IsNullOrWhiteSpace(src[i]) ? src[i] : Default).ToList() };
+    }
+
+    public static PrizeSet For(Dictionary<string, PrizeSet>? all, string? group) =>
+        string.IsNullOrEmpty(group) || all == null || !all.TryGetValue(group, out var v) ? new PrizeSet { Prizes = [] } : Norm(v);
+
+    public static string At(PrizeSet? p, int rank) => p != null && rank >= 1 && rank <= p.Count ? (p.Prizes ?? []).ElementAtOrDefault(rank - 1) ?? Default : "";
+
+    /// <summary>Resize keeping existing custom text; new places default to "Prize Winner"; extra places are dropped.</summary>
+    public static PrizeSet Resize(PrizeSet? p, int count)
+    {
+        count = Math.Clamp(count, 0, Max);
+        var old = p?.Prizes ?? [];
+        return new PrizeSet { Count = count, Prizes = Enumerable.Range(0, count).Select(i => i < old.Count && !string.IsNullOrWhiteSpace(old[i]) ? old[i] : Default).ToList() };
+    }
+
+    /// <summary>Age groups that have prizes: Adult (unless a youth division is named Adult) then each youth division.</summary>
+    public static List<string> Groups(IEnumerable<string> divisions)
+    {
+        var names = divisions.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+        return names.Any(n => n.Equals(Adult, StringComparison.OrdinalIgnoreCase)) ? names : [Adult, .. names];
+    }
 }
 
 public sealed class Species

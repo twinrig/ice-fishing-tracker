@@ -366,19 +366,31 @@ public partial class MainWindow : Window
             var where = c.TicketNo is int n ? $"Ticket #{n}" : _svc.Online ? "uploading…" : "saved on this laptop – uploads when back online";
             Say($"Recorded {_svc.SpeciesById(sid)?.Name} {Codes.FormatLbs(lbs)} for {p.DisplayName} ({where}).");
             ClearAngler(focus: true);
-            if (_svc.Settings.AutoPrint && _svc.Settings.PrintMode != PrintMode.Off) await Print(c, manual: false);
+            ShowBackupWarning(null);
+            if (_svc.Settings.AutoPrint && _svc.Settings.PrintMode != PrintMode.Off) await Print(c, manual: false, withBackup: true);
         }
         catch (Exception e) { Say("Not saved: " + e.Message, false); Log.Write("Save: " + e); }
         finally { _busy = false; SaveButton.IsEnabled = true; Render(); }
     }
 
-    async Task Print(Catch c, bool manual)
+    void ShowBackupWarning(string? text)
+    {
+        BackupWarningText.Text = text == null ? "" : "⚠ " + text + " The weigh-in is saved.";
+        BackupWarningText.IsVisible = text != null;
+    }
+
+    /// <summary>Prints on the primary printer. Only a new weigh-in (<paramref name="withBackup"/>) also sends a
+    /// copy to the backup / audit printer; reprints go to the primary only. A backup failure is shown as a
+    /// non-blocking warning and never changes the weigh-in or the primary print result.</summary>
+    async Task Print(Catch c, bool manual, bool withBackup = false)
     {
         PrintProblem.IsVisible = false; _printProblemCatch = null;
         try
         {
-            await _svc.PrintAsync(c);
+            _svc.ClearBackupWarning();
+            await _svc.PrintAsync(c, withBackup);
             if (manual) Say($"Ticket {Codes.TicketLabel(c)} sent to the printer.");
+            if (withBackup && _svc.BackupWarning is { } w) { ShowBackupWarning(w); Log.Write(w); }
         }
         catch (PrintException e)
         {
@@ -389,6 +401,7 @@ public partial class MainWindow : Window
                 : $"Not printed: {e.Message}";
             PrintAgainButton.Content = e.Sent ? "Nothing came out – print again" : "Print this ticket";
             Log.Write($"Print {c.Id}: sent={e.Sent} {e.Message}");
+            if (withBackup && _svc.BackupWarning is { } w2) { ShowBackupWarning(w2); Log.Write(w2); }
         }
         catch (Exception e) { PrintProblem.IsVisible = true; _printProblemCatch = c; PrintProblemText.Text = "Print failed: " + e.Message; Log.Write("Print: " + e); }
         finally { AnglerInput.Focus(); }

@@ -16,7 +16,7 @@ public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int Rig
 /// <see cref="Default"/> so each model applies its own pin map and mirror default. QL-800 is
 /// 12+696+12, unmirrored. QL-500 is the same pin map with the row mirrored (hardware-verified on
 /// a QL-500 / DK-11209 in v0.2.5). QL-1060N defaults to 56+696+544, mirrored.</summary>
-public sealed record QlPack(int? LeftPins = null, bool? Mirror = null)
+public sealed record QlPack(int? LeftPins = null, bool? Mirror = null, bool AutoCut = true)
 {
     public static readonly QlPack Default = new();
 
@@ -31,11 +31,16 @@ public sealed record QlPack(int? LeftPins = null, bool? Mirror = null)
 
     public bool ResolveMirror(QlModel model) => Mirror ?? model.Mirror;
 
-    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models (QL-800 unmirrored, QL-500 mirrored) ignore them and use the model default.</summary>
-    public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s)
+    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models (QL-800 unmirrored, QL-500 mirrored) ignore them and use the model default.
+    /// <paramref name="autoCut"/> false clears every cut command in the raster header (backup / audit printer).</summary>
+    public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s, bool autoCut = true)
     {
-        if (s == null || model.Name != "QL-1060N") return Default;
-        return new QlPack(s.Ql1060nLeftPins, s.Ql1060nMirror);
+        bool cut = autoCut && (s?.AutoCut ?? true);
+        int? left = s?.RasterLeftPinsOverride;
+        bool? mirror = s?.RasterMirrorOverride;
+        if (model.Name == "QL-1060N" && s != null) { left ??= s.Ql1060nLeftPins; mirror ??= s.Ql1060nMirror; }
+        if (left == null && mirror == null) return cut ? Default : new QlPack(AutoCut: false);
+        return new QlPack(left, mirror, cut);
     }
 }
 
@@ -110,7 +115,7 @@ public static class QlRaster
 
     public static QlModel? ResolveModelOrNull(string? name) { try { return ResolveModel(name); } catch (ArgumentException) { return null; } }
 
-    /// <summary>Complete raster job for one ticket: black only, auto-cut at the end.
+    /// <summary>Complete raster job for one ticket: black only, auto-cut at the end unless <c>pack.AutoCut</c> is false.
     /// <paramref name="media"/> defaults to 62 mm continuous (DK-22205) so existing callers and
     /// golden tests stay byte-identical.</summary>
     public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows, QlMedia? media = null, QlPack? pack = null)
@@ -136,9 +141,15 @@ public static class QlRaster
         BinaryPrimitives.WriteUInt32LittleEndian(four, (uint)rows.Count);
         buf.Write(four);
         buf.Write([0, 0]);                   // starting page, reserved
-        buf.Write([0x1B, 0x69, 0x4D, 0x40]); // ESC i M: auto cut
-        buf.Write([0x1B, 0x69, 0x41, 0x01]); // ESC i A: cut every 1
-        buf.Write([0x1B, 0x69, 0x4B, 0x08]); // ESC i K: cut at end, two-color off, 300 dpi
+        // Cutting. Three commands can make a QL cut, so a no-cut job (backup / audit printer) clears all of them:
+        //   ESC i M  various mode:    bit 6 (0x40) = auto cut
+        //   ESC i A  cut every N:     N pages between cuts (only acts when auto cut is on)
+        //   ESC i K  expanded mode:   bit 3 (0x08) = cut at end
+        // With auto cut off the printer stops after feeding the label, so tickets stay joined on the roll.
+        bool cut = pack.AutoCut;
+        buf.Write([0x1B, 0x69, 0x4D, cut ? (byte)0x40 : (byte)0x00]); // ESC i M
+        buf.Write([0x1B, 0x69, 0x41, cut ? (byte)0x01 : (byte)0x00]); // ESC i A
+        buf.Write([0x1B, 0x69, 0x4B, cut ? (byte)0x08 : (byte)0x00]); // ESC i K
         Span<byte> two = stackalloc byte[2];
         BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)media.FeedMarginDots);
         buf.Write([0x1B, 0x69, 0x64]);

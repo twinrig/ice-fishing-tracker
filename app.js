@@ -553,6 +553,82 @@ function refreshViews() {
   if (S.tab === 'display') renderDisplay();
 }
 
+// ---------------------------------------------------------------- prizes by age group
+// tournaments.age_group_prizes = { "Adult": {count, prizes:[...]}, "<youth division>": {count, prizes:[...]} }.
+// Adult = anglers in Overall only. Missing column / key = no prizes.
+const PRIZE_DEFAULT = 'Prize Winner', PRIZE_MAX = 100, ADULT_GROUP = 'Adult';
+function normPrizes(v) {
+  const count = Math.max(0, Math.min(PRIZE_MAX, parseInt(v?.count, 10) || 0));
+  const src = Array.isArray(v?.prizes) ? v.prizes : [];
+  return { count, prizes: Array.from({ length: count }, (_, i) => (src[i] == null || String(src[i]).trim() === '' ? PRIZE_DEFAULT : String(src[i]))) };
+}
+function prizesFor(group, prizes) {
+  if (!group || !prizes || typeof prizes !== 'object') return { count: 0, prizes: [] };
+  return normPrizes(prizes[group]);
+}
+function prizeAt(p, rank) { return p && rank >= 1 && rank <= p.count ? (p.prizes[rank - 1] || PRIZE_DEFAULT) : ''; }
+// Resize keeping existing custom text; new places default to "Prize Winner".
+function resizePrizes(p, count) {
+  count = Math.max(0, Math.min(PRIZE_MAX, parseInt(count, 10) || 0));
+  const old = p?.prizes || [];
+  return { count, prizes: Array.from({ length: count }, (_, i) => (old[i] == null || String(old[i]).trim() === '' ? PRIZE_DEFAULT : old[i])) };
+}
+function prizeGroupNames() {
+  const names = readDivisionRows(true).list.map(d => d.name).filter(Boolean);
+  return names.some(n => n.toLowerCase() === 'adult') ? names : [ADULT_GROUP, ...names];
+}
+const prizeDraft = {}; // group -> {count, prizes}; kept while editing Setup
+function renderPrizeGroups(saved) {
+  const box = $('prizeGroups'); if (!box) return;
+  if (saved !== undefined) {
+    for (const k of Object.keys(prizeDraft)) delete prizeDraft[k];
+    for (const [k, v] of Object.entries(saved || {})) prizeDraft[k] = normPrizes(v);
+  } else {
+    readPrizeGroups(true);
+  }
+  box.innerHTML = prizeGroupNames().map(g => {
+    const p = prizeDraft[g] || { count: 0, prizes: [] };
+    const open = p.count > 0 ? ' open' : '';
+    return `<details class="prize-group border rounded px-3 py-2"${open} data-group="${esc(g)}">
+      <summary class="cursor-pointer text-sm font-medium flex flex-wrap items-center gap-2">${esc(g)}
+        <span class="prize-summary text-xs font-normal text-slate-500">${p.count ? `${p.count} prize${p.count === 1 ? '' : 's'}` : 'no prizes'}</span></summary>
+      <label class="text-xs flex items-center gap-2 mt-2">Prize count
+        <input class="pz-count border rounded px-2 py-1 w-20" type="number" min="0" max="${PRIZE_MAX}" value="${p.count}" oninput="prizeCountChanged(this)"></label>
+      <div class="pz-list grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1 mt-2">${prizeListHtml(p)}</div>
+    </details>`;
+  }).join('');
+}
+function prizeListHtml(p) {
+  return p.prizes.map((t, i) => `<label class="text-xs flex items-center gap-2"><span class="w-14 shrink-0 text-slate-600">Prize ${i + 1}</span>
+      <input class="pz-text border rounded px-2 py-1 flex-1 min-w-0" maxlength="80" value="${esc(t)}"></label>`).join('');
+}
+function prizeCountChanged(input) {
+  const det = input.closest('.prize-group'), g = det.dataset.group;
+  const cur = readPrizeGroup(det);
+  const p = resizePrizes(cur, input.value);
+  prizeDraft[g] = p;
+  det.querySelector('.pz-list').innerHTML = prizeListHtml(p);
+  det.querySelector('.prize-summary').textContent = p.count ? `${p.count} prize${p.count === 1 ? '' : 's'}` : 'no prizes';
+  if (p.count > 0) det.open = true;
+}
+function readPrizeGroup(det) {
+  const count = parseInt(det.querySelector('.pz-count').value, 10) || 0;
+  return { count, prizes: [...det.querySelectorAll('.pz-text')].map(i => i.value) };
+}
+// Reads the editor. Returns { prizes: {group: {count, prizes}} } with lists sliced to count.
+function readPrizeGroups(loose) {
+  for (const det of document.querySelectorAll('#prizeGroups .prize-group')) prizeDraft[det.dataset.group] = readPrizeGroup(det);
+  const out = {};
+  for (const g of prizeGroupNames()) {
+    const d = prizeDraft[g]; if (!d) continue;
+    const count = Math.max(0, Math.min(PRIZE_MAX, parseInt(d.count, 10) || 0));
+    if (!loose && (parseInt(d.count, 10) < 0)) return { error: `${g}: prize count can't be negative.` };
+    if (count === 0) continue;
+    out[g] = { count, prizes: Array.from({ length: count }, (_, i) => { const t = String(d.prizes[i] ?? '').trim(); return t || PRIZE_DEFAULT; }) };
+  }
+  return { prizes: out };
+}
+
 // ---------------------------------------------------------------- setup (admin)
 function newTournamentForm() {
   S.editingNew = true;
@@ -560,6 +636,7 @@ function newTournamentForm() {
   $('tName').value = ''; $('tYear').value = new Date().getFullYear(); $('tDate').value = '';
   $('tStatus').value = 'setup'; $('tPublic').checked = true;
   renderDivisionRows(DEFAULT_DIVISIONS); // Overall is implicit (everyone); adults (18+) are only in Overall
+  renderPrizeGroups({});
   $('scrSpeed').value = 40; $('scrPause').value = 5; $('hdrUrl').value = ''; $('screenPreview').classList.add('hidden');
   $('speciesList').value = 'Walleye, Perch, Pike, Crappie';
   $('setupMsg').textContent = ''; $('publicLinks').innerHTML = '';
@@ -597,12 +674,13 @@ function renderDivisionRows(list) {
       <label class="text-xs">Min <input class="dv-min border rounded px-2 py-1 w-16 ${d.suggested ? 'bg-amber-50' : ''}" type="number" min="0" max="120" value="${d.min ?? ''}"></label>
       <label class="text-xs">Max <input class="dv-max border rounded px-2 py-1 w-16 ${d.suggested ? 'bg-amber-50' : ''}" type="number" min="0" max="120" value="${d.max ?? ''}"></label>
       ${d.suggested ? '<span class="text-xs text-amber-700">suggested – check &amp; save</span>' : ''}
-      <button type="button" onclick="this.closest('.div-row').remove(); checkDivisionRows()" class="text-xs border px-2 py-1 rounded text-red-700">Remove</button>
+      <button type="button" onclick="this.closest('.div-row').remove(); checkDivisionRows(); renderPrizeGroups()" class="text-xs border px-2 py-1 rounded text-red-700">Remove</button>
     </div>`).join('');
   $('divisionRows').oninput = checkDivisionRows;
+  $('divisionRows').onchange = () => renderPrizeGroups();
   checkDivisionRows();
 }
-function addDivisionRow() { const list = readDivisionRows(true).list; list.push({ name: '', min: null, max: null }); renderDivisionRows(list); }
+function addDivisionRow() { const list = readDivisionRows(true).list; list.push({ name: '', min: null, max: null }); renderDivisionRows(list); renderPrizeGroups(); }
 function readDivisionRows(loose) {
   const list = [...document.querySelectorAll('#divisionRows .div-row')].map(r => {
     const v = c => { const x = r.querySelector(c).value.trim(); return x === '' ? null : parseInt(x, 10); };
@@ -668,6 +746,8 @@ function fillSetupForm() {
   $('tName').value = S.t.name; $('tYear').value = S.t.year; $('tDate').value = S.t.event_date || '';
   $('tStatus').value = S.t.status; $('tPublic').checked = !!S.t.public_visible;
   renderDivisionRows(divisionsOf(S.t, true));
+  renderPrizeGroups(S.t.age_group_prizes || {});
+  $('prizeWarn').textContent = 'age_group_prizes' in S.t ? '' : 'Prize settings need the age_group_prizes database update before they can be saved.';
   $('speciesList').value = S.species.map(s => s.name).join(', ');
   $('scrSpeed').value = S.t.screen_scroll_speed ?? 40; $('scrPause').value = S.t.screen_pause_seconds ?? 5; $('hdrUrl').value = S.t.header_image_url || '';
   const base = location.origin + location.pathname;
@@ -687,6 +767,10 @@ async function saveTournament() {
   if (divs.error) return msg('setupMsg', divs.error, false);
   row.age_groups = divs.list.map(d => d.name);
   row.age_group_ranges = Object.fromEntries(divs.list.map(d => [d.name, { min: d.min, max: d.max }]));
+  const pz = readPrizeGroups();
+  if (pz.error) return msg('setupMsg', pz.error, false);
+  const prizesSupported = S.editingNew || !S.t || 'age_group_prizes' in S.t;
+  if (prizesSupported) row.age_group_prizes = pz.prizes;
   const speciesNames = [...new Set($('speciesList').value.split(',').map(s => s.trim()).filter(Boolean))];
   msg('setupMsg', 'Saving…');
   let tid = S.editingNew ? null : S.tid;
@@ -996,8 +1080,11 @@ function exportCatches() {
 }
 function exportLeaderboard() {
   const data = currentBoards();
-  const rows = [['board', 'section', 'rank', 'name', 'species', 'lbs', 'weighed_at']];
-  (data?.boards || []).forEach(b => boardSections(b).forEach(sec => sec.rows.forEach(r => rows.push([b.title, sec.name || '', r.rank, r.name, r.species, Number(r.lbs).toFixed(2), r.weighed_at || '']))));
+  const rows = [['board', 'section', 'rank', 'name', 'species', 'lbs', 'weighed_at', 'prize']];
+  (data?.boards || []).forEach(b => boardSections(b).forEach(sec => {
+    const pz = b.key === 'youth' ? prizesFor(sec.name, data?.tournament?.age_group_prizes) : null;
+    sec.rows.forEach(r => rows.push([b.title, sec.name || '', r.rank, r.name, r.species, Number(r.lbs).toFixed(2), r.weighed_at || '', prizeAt(pz, r.rank)]));
+  }));
   download(`${slug(S.t?.name || data?.tournament?.name)}-leaderboard.csv`, toCSV(rows));
 }
 
@@ -1258,9 +1345,9 @@ function weighTicketHtml(p, c, { reprint = false, weigher = '', test = false } =
       <img src="assets/logo-ice-fish-fest.jpg" alt="" class="tk-logo">
       <div class="tk-event">${esc(S.t?.name || 'Ice Fish Fest')}</div>
       <div class="tk-title">${test ? 'TEST PRINT' : 'WEIGH TICKET'}${!test && reprint ? ' – REPRINT' : ''}</div>
-      <div class="tk-no">${c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket'} <span class="tk-code">${ticketCode(c)}</span></div>
       <div class="tk-name">${esc(p.display_name)}</div>
-      <div class="tk-badge">Badge ${esc(p.participant_code || 'pending')}${p.age_group ? ' • ' + esc(p.age_group) : ''}</div>
+      <div class="tk-badge tk-angler-no">${esc(p.participant_code || 'pending')}</div>
+      ${p.age_group ? `<div class="tk-badge">${esc(p.age_group)}</div>` : ''}
       <div class="tk-species">${esc(sp)}</div>
       <div class="tk-weight">${formatLbs(c.weight_lbs)}</div>
       <div class="tk-when">${esc(dt)}</div>
@@ -1270,7 +1357,7 @@ function weighTicketHtml(p, c, { reprint = false, weigher = '', test = false } =
 }
 function weighTicketHtmlDk11209(p, c, { test = false } = {}) {
   const sp = S.species.find(s => s.id === c.species_id)?.name || (test ? 'TEST' : '');
-  const no = test ? 'TEST' : (c.ticket_no ? '#' + c.ticket_no : '# pending');
+  const no = test ? 'TEST' : (p.participant_code || 'pending');
   const voided = c.status === 'voided'
     ? '<div class="tk-void">VOIDED</div>' : '';
   return `<div class="print-ticket print-ticket-dk11209">
@@ -1575,7 +1662,7 @@ async function renderDk11209Canvas(p, c, opts = {}) {
     return lines.length ? lines : [];
   }
   const sp = S.species.find(s => s.id === c.species_id)?.name || (opts.test ? 'TEST' : '');
-  const no = opts.test ? 'TEST' : (c.ticket_no ? '#' + c.ticket_no : '# pending');
+  const no = opts.test ? 'TEST' : (p.participant_code || 'pending');
   const logo = await ticketLogoThermalDataUrl();
   if (logo) {
     const img = await new Promise((resolve) => {
@@ -1613,7 +1700,7 @@ async function renderDk11209Canvas(p, c, opts = {}) {
   y += mm(1.2);
   fitAndDraw(formatLbs(c.weight_lbs), 24, 1.1);
   y += mm(1.2);
-  fitAndDraw(no, 18, 1.1);
+  fitAndDraw(no, 15, 1.1);
   y += mm(1.2);
   fitAndDraw(formatShortWeighTime(c.weighed_at), 13, 1.1);
 
@@ -1688,17 +1775,13 @@ async function weighTicketPng(p, c, opts = {}) {
   setFont('bold', 8);
   ctx.fillText(opts.test ? 'TEST PRINT' : ('WEIGH TICKET' + (opts.reprint ? ' – REPRINT' : '')), cx, y + px(3));
   y += px(6);
-  setFont('bold', 10);
-  const no = c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket';
-  ctx.fillText(no + '  ' + ticketCode(c), cx, y + px(3));
-  y += px(8);
   setFont('bold', 15);
   const nameLines = wrapText(String(p.display_name || ''), width);
   nameLines.forEach((line, i) => ctx.fillText(line, cx, y + px(4) + i * px(6)));
   y += px(5) + nameLines.length * px(6);
-  setFont('courier', 9);
-  const badge = 'Badge ' + (p.participant_code || 'pending') + (p.age_group ? ' • ' + p.age_group : '');
-  ctx.fillText(badge, cx, y, width);
+  setFont('bold', 11);
+  ctx.fillText(String(p.participant_code || 'pending'), cx, y, width);
+  if (p.age_group) { y += px(4.5); setFont('normal', 9); ctx.fillText(String(p.age_group), cx, y, width); }
   y += px(7);
   setFont('bold', 13);
   ctx.fillText(String(sp).toUpperCase(), cx, y, width);
@@ -1749,18 +1832,14 @@ async function weighTicketPdf(p, c, opts = {}) {
   doc.setFontSize(8);
   doc.text(opts.test ? 'TEST PRINT' : ('WEIGH TICKET' + (opts.reprint ? ' – REPRINT' : '')), cx, y + 3, { align: 'center' });
   y += 6;
-  doc.setFontSize(10);
-  const no = c.ticket_no ? 'Ticket #' + c.ticket_no : 'Ticket';
-  doc.text(no + '  ' + ticketCode(c), cx, y + 3, { align: 'center' });
-  y += 8;
   doc.setFontSize(15);
   const nameLines = doc.splitTextToSize(String(p.display_name || ''), width);
   doc.text(nameLines, cx, y + 4, { align: 'center' });
   y += 5 + nameLines.length * 6;
-  doc.setFont('courier', 'normal');
-  doc.setFontSize(9);
-  const badge = 'Badge ' + (p.participant_code || 'pending') + (p.age_group ? ' • ' + p.age_group : '');
-  doc.text(badge, cx, y, { align: 'center', maxWidth: width });
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(String(p.participant_code || 'pending'), cx, y, { align: 'center', maxWidth: width });
+  if (p.age_group) { y += 4.5; doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.text(String(p.age_group), cx, y, { align: 'center', maxWidth: width }); }
   y += 7;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
@@ -2076,7 +2155,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ticket
 // Fixed boards: Overall (everyone), Youth Divisions (a section per division), Species (a section per species).
 // Each angler counts with ONE fish per board: their biggest fish (any species) for Overall and Youth Divisions,
 // their biggest fish of that species for each Species section. Kids are in Overall AND their youth division.
-function bestFishRows(active, pById, sById, speciesId, group, topN) {
+function bestFishRows(active, pById, sById, speciesId, group, topN, adultOnly = false) {
   const best = {};
   for (const c of active) {
     if (speciesId && c.species_id !== speciesId) continue;
@@ -2088,7 +2167,7 @@ function bestFishRows(active, pById, sById, speciesId, group, topN) {
       p: pById[b.c.participant_id], lbs: round2(b.w), species: sById[b.c.species_id]?.name || '',
       at: b.c.weighed_at || '', ticket: b.c.ticket_no || 1e9
     }))
-    .filter(x => x.p && (!group || x.p.age_group === group))
+    .filter(x => x.p && (!group || x.p.age_group === group) && (!adultOnly || divisionState(x.p) === 'overall'))
     // Heavier fish first; equal weights: the earlier weigh-in wins a better (unique) rank.
     .sort((a, b) => b.lbs - a.lbs || (a.at || '').localeCompare(b.at || '') || a.ticket - b.ticket || a.p.display_name.localeCompare(b.p.display_name));
   return (topN ? list.slice(0, topN) : list).map((x, i) => ({ rank: i + 1, name: x.p.display_name, species: x.species, lbs: x.lbs, weighed_at: x.at }));
@@ -2099,11 +2178,14 @@ function computeBoards() {
   const pById = Object.fromEntries(S.participants.map(p => [p.id, p])), sById = Object.fromEntries(S.species.map(s => [s.id, s]));
   const boards = [
     { key: 'overall', title: 'Overall', rows: bestFishRows(active, pById, sById, null, null) },
-    { key: 'youth', title: 'Youth Divisions', rows: [], groups: (S.t.age_groups || []).map(g => ({ name: g, rows: bestFishRows(active, pById, sById, null, g) })) },
+    { key: 'youth', title: 'Youth Divisions', rows: [], groups: [
+      ...((S.t.age_groups || []).some(g => String(g).toLowerCase() === 'adult') ? [] : [{ name: ADULT_GROUP, rows: bestFishRows(active, pById, sById, null, null, null, true) }]),
+      ...(S.t.age_groups || []).map(g => ({ name: g, rows: bestFishRows(active, pById, sById, null, g) }))] },
     { key: 'species', title: 'Species', rows: [], groups: S.species.map(s => ({ name: s.name, rows: bestFishRows(active, pById, sById, s.id, null) })) }
   ];
   const t = S.t;
   return { tournament: { id: t.id, name: t.name, year: t.year, status: t.status, header_image_url: t.header_image_url,
+    age_group_prizes: t.age_group_prizes || {},
     screen: { scroll_speed: t.screen_scroll_speed, pause_seconds: t.screen_pause_seconds } }, boards, local: true };
 }
 const BOARD_NOTE = {
@@ -2120,7 +2202,7 @@ function formatBoardTime(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' });
 }
-function placeRows(rows, { limit, showSpecies = true, size = 'page' } = {}) {
+function placeRows(rows, { limit, showSpecies = true, size = 'page', prizes = null } = {}) {
   const list = limit != null ? rows.slice(0, limit) : rows;
   const tv = size === 'tv-lg' || size === 'tv', big = size === 'tv-lg';
   const rowCls = tv
@@ -2130,20 +2212,24 @@ function placeRows(rows, { limit, showSpecies = true, size = 'page' } = {}) {
   const tmCls = tv ? `${big ? 'w-28' : 'w-24'} shrink-0 whitespace-nowrap text-sky-200` : 'w-[4.75rem] sm:w-20 shrink-0 whitespace-nowrap text-sky-200';
   const wtCls = tv ? `${big ? 'w-36' : 'w-28'} text-right font-bold whitespace-nowrap` : 'w-16 sm:w-24 md:w-28 text-right font-bold whitespace-nowrap';
   const empty = tv ? '<p class="text-sky-200/60 text-xl py-1">No fish yet</p>' : '<p class="text-sky-200/70 py-2">No fish yet</p>';
-  return list.map(r => `<div class="${rowCls}">
-      <span class="flex-1 min-w-0 truncate"><span class="${r.rank === 1 ? 'rank-1' : ''}">${r.rank}.</span> ${esc(r.name)}</span>
+  const showPrize = !!prizes && prizes.count > 0;
+  const pzCls = tv ? `${big ? 'w-80' : 'w-64'} shrink-0 truncate text-amber-300` : 'w-24 sm:w-40 md:w-56 shrink-0 truncate text-amber-300';
+  return list.map(r => { const pz = showPrize ? prizeAt(prizes, r.rank) : ''; return `<div class="${rowCls}">
+      <span class="flex-1 min-w-0 truncate board-name"><span class="${r.rank === 1 ? 'rank-1' : ''}">${r.rank}.</span> ${esc(r.name)}</span>
       ${showSpecies ? `<span class="${spCls}">${esc(r.species || '')}</span>` : ''}
       <span class="${tmCls}">${esc(formatBoardTime(r.weighed_at))}</span>
-      <span class="${wtCls}">${formatLbs(r.lbs)}</span></div>`).join('')
+      <span class="${wtCls}">${formatLbs(r.lbs)}</span>${showPrize ? `<span class="${pzCls} prize-cell" title="${esc(pz)}">${pz ? '🏆 ' + esc(pz) : ''}</span>` : ''}</div>`; }).join('')
     || empty;
 }
-function placeHead(showSpecies) {
-  return `<div class="flex gap-2 sm:gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-20 sm:w-28 md:w-40">Species</span>' : ''}<span class="w-[4.75rem] sm:w-20 shrink-0" title="Weigh-in time, Central">Time</span><span class="w-16 sm:w-24 md:w-28 text-right">Weight</span></div>`;
+function placeHead(showSpecies, showPrize = false) {
+  return `<div class="flex gap-2 sm:gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Angler</span>${showSpecies ? '<span class="w-20 sm:w-28 md:w-40">Species</span>' : ''}<span class="w-[4.75rem] sm:w-20 shrink-0" title="Weigh-in time, Central">Time</span><span class="w-16 sm:w-24 md:w-28 text-right">Weight</span>${showPrize ? '<span class="w-24 sm:w-40 md:w-56 shrink-0">Prize</span>' : ''}</div>`;
 }
 // One button per display: Overall, each youth division, each species. Selection lives in #board=<slug>.
 function boardDisplays(data) {
   const boards = data?.boards || [], out = [];
-  const add = (slugName, title, key, rows, showSpecies) => out.push({ slug: slugName, title, key, rows: rows || [], showSpecies });
+  const prizes = data?.tournament?.age_group_prizes;
+  const add = (slugName, title, key, rows, showSpecies) => out.push({ slug: slugName, title, key, rows: rows || [], showSpecies,
+    prizes: key === 'youth' ? prizesFor(title, prizes) : null });
   const overall = boards.find(b => b.key === 'overall');
   if (overall) add('overall', 'Overall', 'overall', overall.rows, true);
   for (const g of (boards.find(b => b.key === 'youth')?.groups || [])) add(slug(g.name) || 'youth', g.name, 'youth', g.rows, true);
@@ -2189,8 +2275,8 @@ function renderLeaderboard() {
   $('boardContent').innerHTML = `
     <div class="text-2xl md:text-3xl font-bold uppercase tracking-wider text-sky-300 border-b-2 border-sky-700 pb-1 mb-2">${esc(d.title)}</div>
     <div class="text-xs text-sky-200/70 mb-3">${esc(BOARD_NOTE[d.key] || '')}${n ? ` • ${n} angler${n === 1 ? '' : 's'}` : ''}</div>
-    ${placeHead(d.showSpecies)}
-    ${placeRows(d.rows, { showSpecies: d.showSpecies, size: 'page' })}`;
+    ${placeHead(d.showSpecies, !!d.prizes && d.prizes.count > 0)}
+    ${placeRows(d.rows, { showSpecies: d.showSpecies, size: 'page', prizes: d.prizes })}`;
   const active = $('boardTabs').children[idx];
   if (active && S.lastBoardIdx !== idx) { const c = $('boardTabs'); c.scrollLeft = active.offsetLeft - (c.clientWidth - active.offsetWidth) / 2; S.lastBoardIdx = idx; }
 }
@@ -2260,8 +2346,8 @@ function tvTick(now) {
   if (TV.y > max) TV.y = max;
   inner.style.transform = `translateY(${-Math.round(TV.y)}px)`;
 }
-function tvRows(rows, n, big, showSpecies = true) {
-  return placeRows(rows, { limit: n, showSpecies, size: big ? 'tv-lg' : 'tv' });
+function tvRows(rows, n, big, showSpecies = true, prizes = null) {
+  return placeRows(rows, { limit: n, showSpecies, size: big ? 'tv-lg' : 'tv', prizes });
 }
 function tvHtml(data) {
   const boards = data?.boards || [], by = k => boards.find(b => b.key === k);
@@ -2270,7 +2356,19 @@ function tvHtml(data) {
   const overall = by('overall'), youth = by('youth'), species = by('species');
   let h = '';
   if (overall) h += `<section class="mb-10">${head('Overall – Top ' + TV_TOP.overall)}${tvRows(overall.rows, TV_TOP.overall, true)}</section>`;
-  if (youth?.groups?.length) h += `<section class="mb-10">${head('Youth Divisions – Top ' + TV_TOP.youth)}<div class="grid grid-cols-1 xl:grid-cols-2 gap-x-10">${youth.groups.map(g => `<div>${sub(g.name)}${tvRows(g.rows, TV_TOP.youth)}</div>`).join('')}</div></section>`;
+  // Age groups (Adult + youth divisions): one full-width slide per age group, so every group fits on a
+  // 1920×1080 TV and rank, full name, species, time, weight and prize text all stay readable.
+  // Boards with more than 8 places shown are split into two columns (1–8 | 9–N) on that slide.
+  if (youth?.groups?.length) for (const g of youth.groups) {
+    // Show at least every prize place for this age group (never fewer than the usual top 5).
+    const pz = prizesFor(g.name, data?.tournament?.age_group_prizes), n = Math.max(TV_TOP.youth, pz.count);
+    const shown = g.rows.slice(0, n);
+    let body;
+    if (shown.length > 8) {
+      body = `<div class="grid grid-cols-2 gap-x-16"><div>${tvRows(shown.slice(0, 8), null, false, true, pz)}</div><div>${tvRows(shown.slice(8), null, false, true, pz)}</div></div>`;
+    } else body = tvRows(shown, null, true, true, pz);
+    h += `<section class="mb-10 tv-age-slide" data-group="${esc(g.name)}">${head(g.name + ' – Top ' + n)}${body}</section>`;
+  }
   if (species?.groups?.length) h += `<section class="mb-10">${head('Species – Top ' + TV_TOP.species)}<div class="grid grid-cols-1 xl:grid-cols-2 gap-x-10">${species.groups.map(g => `<div>${sub(g.name)}${tvRows(g.rows, TV_TOP.species, false, false)}</div>`).join('')}</div></section>`;
   return h;
 }

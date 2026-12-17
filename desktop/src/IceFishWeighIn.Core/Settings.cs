@@ -34,6 +34,20 @@ public sealed class StationSettings
     public string Mode { get; set; } = "normal";
     /// <summary>When the server said the admin unlock ends (used offline only, like the web).</summary>
     public DateTimeOffset? AdminUntil { get; set; }
+    /// <summary>Optional second printer that gets a copy of each weigh-in ticket (audit copy). Null when the
+    /// settings.json has no "backup_printer" key, which means disabled.</summary>
+    public BackupPrinterSettings? BackupPrinter { get; set; }
+
+    /// <summary>Runtime only (not saved): Direct raster cut at the end of the job. The primary printer always cuts.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool AutoCut { get; set; } = true;
+    /// <summary>Runtime only (not saved): raster left margin override for any model (backup printer "left_margin").</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? RasterLeftPinsOverride { get; set; }
+    /// <summary>Runtime only (not saved): raster mirror override for any model (backup printer "mirror").</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool? RasterMirrorOverride { get; set; }
+
     /// <summary>Name used on issue reports.</summary>
     public string? ReporterName { get; set; }
 
@@ -86,5 +100,45 @@ public static class DataFiles
             File.WriteAllText(tmp, text);
             File.Move(tmp, path, true);
         }
+    }
+}
+
+/// <summary>The optional "backup_printer" object in settings.json: a second printer that prints a copy of each
+/// weigh-in ticket (for audit). Reprints and angler tickets go to the primary printer only.</summary>
+public sealed class BackupPrinterSettings
+{
+    public bool Enabled { get; set; } = false;
+    /// <summary>Direct or Windows (Off is treated as disabled for printing).</summary>
+    public PrintMode PrintMode { get; set; } = PrintMode.Direct;
+    /// <summary>Direct: "usb" or "tcp://IP:9100".</summary>
+    public string PrinterTarget { get; set; } = "usb";
+    /// <summary>Windows printer name; used by Windows mode and by Direct with target "usb".</summary>
+    public string WindowsPrinterName { get; set; } = "";
+    public string Model { get; set; } = "QL-800";
+    /// <summary>"dk11209", "label" (DK-22205 continuous) or "letter".</summary>
+    public string Paper { get; set; } = "dk11209";
+    /// <summary>Direct raster left margin in pins. Null = model default (QL-1060N: the primary's 56 default).</summary>
+    public int? LeftMargin { get; set; }
+    /// <summary>Null = model default.</summary>
+    public bool? Mirror { get; set; }
+    /// <summary>Cut after each ticket. Default false so audit copies stay on one strip.</summary>
+    public bool AutoCut { get; set; } = false;
+
+    /// <summary>The backup as printer settings for <see cref="Printing.TicketPrinter"/>.</summary>
+    public StationSettings ToStationSettings(StationSettings primary)
+    {
+        var s = primary.Clone();
+        s.BackupPrinter = null;
+        s.PrintMode = PrintMode == PrintMode.Off ? PrintMode.Off : PrintMode;
+        s.DirectTarget = string.IsNullOrWhiteSpace(PrinterTarget) ? "usb" : PrinterTarget.Trim();
+        s.Printer = (WindowsPrinterName ?? "").Trim();
+        s.DirectModel = string.IsNullOrWhiteSpace(Model) ? "QL-800" : Model;
+        s.Paper = string.IsNullOrWhiteSpace(Paper) ? "dk11209" : Paper;
+        s.AutoCut = AutoCut;
+        s.RasterLeftPinsOverride = LeftMargin;
+        s.RasterMirrorOverride = Mirror;
+        if (LeftMargin is int lm && Printing.QlRaster.ResolveModelOrNull(s.DirectModel)?.Name == "QL-1060N") s.Ql1060nLeftPins = lm;
+        if (Mirror is bool m) s.Ql1060nMirror = m;
+        return s;
     }
 }

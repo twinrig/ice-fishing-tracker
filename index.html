@@ -101,7 +101,8 @@
     margin: 0 0 1.2mm; width: 100%; overflow-wrap: normal; word-break: normal; hyphens: none; }
   .print-ticket-dk11209 .tk-weight { font-size: 24pt; font-weight: 900; line-height: 1.05;
     margin: 0 0 1.2mm; width: 100%; white-space: nowrap; }
-  .print-ticket-dk11209 .tk-no { font-size: 18pt; font-weight: 700; margin: 0 0 1.2mm; width: 100%;
+  .print-ticket .tk-angler-no { font-size: 11pt; font-weight: 700; font-family: Arial, Helvetica, sans-serif; margin-top: 1mm; }
+  .print-ticket-dk11209 .tk-no { font-size: 15pt; font-weight: 700; margin: 0 0 1.2mm; width: 100%;
     white-space: nowrap; }
   .print-ticket-dk11209 .tk-when { font-size: 13pt; font-weight: 700; margin: 0; width: 100%;
     white-space: nowrap; }
@@ -154,6 +155,9 @@
   #headerImg, #displayBanner { image-rendering: auto; }
   #displayViewport { position: relative; overflow: hidden; }
   #displayBoard { will-change: transform; transition: opacity .4s; }
+  /* Big screen age-group slides use the full TV width (the other slides stay in the narrower centered column). */
+  #displayBoard:has(.tv-age-slide) { max-width: none; }
+  #displayBoard .board-name { min-width: 6em; }
   #displayBoard.tv-fade { opacity: 0; }
   body.board-mode header, body.board-mode #mainNav, body.board-mode #connBar { display: none !important; }
   body.lb-view .app-wrap { max-width: none; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
@@ -286,6 +290,12 @@
           <p class="text-xs text-slate-500 mb-2"><b>Overall is automatic – everyone is in it</b>, so don't add it here. Kids are placed in the first youth division whose range contains their age (from their age or birth date) and also appear in Overall. Leave Min blank for "and under" (e.g. Max 12 = "12 &amp; Under"). Changing ranges re-assigns everyone.</p>
           <div id="divisionRows" class="space-y-2"></div>
           <div id="divisionWarn" class="text-xs text-amber-700 mt-1"></div>
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-sm font-medium">Prizes by age group</label>
+          <p class="text-xs text-slate-500 mb-2">Each age group (Adult and each youth division) can have its own number of prizes. Set the prize count, then edit the prize for each place (new places start as “Prize Winner”). Places 1 to the prize count show their prize on that age group's Leaderboard and on the Big Screen.</p>
+          <div id="prizeGroups" class="space-y-2"></div>
+          <div id="prizeWarn" class="text-xs text-amber-700 mt-1"></div>
         </div>
       </div>
       <button onclick="saveTournament()" class="mt-4 bg-blue-600 text-white px-5 py-2 rounded-lg">Save Tournament</button>

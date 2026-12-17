@@ -139,10 +139,11 @@ public class Dk11209Tests
         Assert.True(leftInk > 200, $"90° CCW should put the logo at raster x=0 (left/top), ink={leftInk}");
         Assert.True(midInk + rightInk > 200, "name / details should occupy the rest of the 62 mm axis");
 
-        // Station, badge, weigher, ticket code, reprint mark, event name, and age group are omitted.
+        // Station, weigher, ticket code, reprint mark, event name, age group, and ticket number are omitted.
+        // The angler badge code replaced the ticket number (Issue "weight ticket 1").
         using var same = TicketRenderer.Render(d with
         {
-            EventName = "Other Derby", Code = "FFFFFFFF", Badge = "9999_99999",
+            EventName = "Other Derby", Code = "FFFFFFFF", TicketNo = 21,
             AgeGroup = "Adult", Station = "Z", Weigher = "Pat", Reprint = true,
         }, QlMedia.Dk11209);
         Assert.True(PixelsEqual(bmp, same));
@@ -150,7 +151,7 @@ public class Dk11209Tests
         using var renamed = TicketRenderer.Render(d with { AnglerName = "Jessica Davis" }, QlMedia.Dk11209);
         using var reweighed = TicketRenderer.Render(d with { WeightLbs = 1.50m }, QlMedia.Dk11209);
         using var retimed = TicketRenderer.Render(d with { WeighedAt = d.WeighedAt.AddHours(2) }, QlMedia.Dk11209);
-        using var renumbered = TicketRenderer.Render(d with { TicketNo = 21 }, QlMedia.Dk11209);
+        using var renumbered = TicketRenderer.Render(d with { Badge = "9999_99999" }, QlMedia.Dk11209);
         using var respecied = TicketRenderer.Render(d with { Species = "Northern" }, QlMedia.Dk11209);
         Assert.False(PixelsEqual(bmp, renamed));
         Assert.False(PixelsEqual(bmp, reweighed));

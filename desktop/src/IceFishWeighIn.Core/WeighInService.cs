@@ -465,7 +465,51 @@ public sealed partial class WeighInService
         TicketData.From(c, ParticipantById(c.ParticipantId), SpeciesById(c.SpeciesId), Data.Tournament, Weigher, reprint);
 
     /// <summary>One print attempt. Any print after the first is marked REPRINT on the paper.</summary>
-    public async Task PrintAsync(Catch c)
+    public async Task PrintAsync(Catch c, bool withBackup = false)
+    {
+        if (!withBackup) { await PrintPrimaryAsync(c); return; }
+        Exception? primaryError = null;
+        try { await PrintPrimaryAsync(c); }
+        catch (Exception e) { primaryError = e; }
+        var warning = await PrintBackupAsync(c);
+        if (primaryError != null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(primaryError).Throw();
+        }
+        BackupWarning = warning;
+    }
+
+    /// <summary>Set by the last weigh-in print that included the backup printer: a message when the backup copy
+    /// failed (the weigh-in and the primary print are not affected), otherwise null.</summary>
+    public string? BackupWarning { get; private set; }
+
+    public void ClearBackupWarning() => BackupWarning = null;
+
+    /// <summary>Sends a copy of the weigh ticket to the backup / audit printer when it is enabled.
+    /// Never throws: returns null on success or when disabled, or a warning message on failure.</summary>
+    public async Task<string?> PrintBackupAsync(Catch c)
+    {
+        var b = Settings.BackupPrinter;
+        if (b is not { Enabled: true } || b.PrintMode == PrintMode.Off) return null;
+        try
+        {
+            var bs = b.ToStationSettings(Settings);
+            var backup = BackupPrinterFactory?.Invoke(() => bs) ?? new TicketPrinter(() => bs);
+            // The audit copy is the original ticket, never marked REPRINT.
+            await backup.PrintAsync(TicketFor(c, reprint: false)).WaitAsync(BackupTimeout);
+            return null;
+        }
+        catch (Exception e)
+        {
+            return "Backup / audit printer failed: " + (e is TimeoutException ? "it timed out." : e.Message);
+        }
+    }
+
+    /// <summary>Tests can swap in a fake backup printer (TicketPrinter is sealed, so this is only useful for wrappers).</summary>
+    public Func<Func<StationSettings>, TicketPrinter>? BackupPrinterFactory { get; set; }
+    public TimeSpan BackupTimeout { get; set; } = TimeSpan.FromSeconds(45);
+
+    async Task PrintPrimaryAsync(Catch c)
     {
         var reprint = TimesPrinted(c.Id) > 0;
         var ticket = TicketFor(c, reprint);

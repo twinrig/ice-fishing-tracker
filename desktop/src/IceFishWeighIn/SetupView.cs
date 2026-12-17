@@ -22,6 +22,12 @@ sealed class SetupView : UserControl
     readonly CheckBox _public = new() { Content = "Public leaderboard visible (no sign-in)" };
     readonly TextBox _species = Box(null, "Walleye, Perch, Pike, Crappie");
     readonly StackPanel _divRows = new() { Spacing = 6 };
+    // Prizes by age group (tournaments.age_group_prizes): one collapsible block per age group.
+    readonly StackPanel _prizeRows = new() { Spacing = 6 };
+    readonly TextBlock _prizeWarn = Text("", 12, fg: Warn);
+    readonly Dictionary<string, PrizeSet> _prizeDraft = [];
+    readonly List<(string group, TextBox count, List<TextBox> texts, Expander exp, TextBlock summary)> _prizeUi = [];
+    bool _prizesSupported = true;
     readonly List<(TextBox name, TextBox min, TextBox max, Control row)> _divs = [];
 
     readonly TextBox _speed = Box(null, "40", 90), _pause = Box(null, "5", 90), _hdr = Box(null, "https://… or assets/header.jpg");
@@ -59,6 +65,9 @@ sealed class SetupView : UserControl
             _divRows,
             Wrap(Btn("+ Add division", () => { AddDiv(new DivisionRow()); CheckDivs(); })),
             _divWarn,
+            Text("Prizes by age group", 13, true),
+            Hint("Each age group (Adult and each youth division) can have its own number of prizes. Set the prize count, then edit the prize for each place (new places start as \"Prize Winner\"). Places 1 to the prize count show their prize on that age group's Leaderboard and on the Big Screen."),
+            _prizeRows, _prizeWarn,
             Wrap(Btn("Save tournament", SaveTournament, "primary"), Btn("New tournament", NewTournament)),
             _setupMsg);
 
@@ -106,6 +115,7 @@ sealed class SetupView : UserControl
         _name.Text = t.Name; _year.Text = t.Year.ToString(); _date.Text = t.EventDate ?? "";
         SelectTag(_status, t.Status ?? "setup"); _public.IsChecked = t.PublicVisible;
         SetDivs(Divisions.Of(t, suggest: true));
+        _prizesSupported = t.AgeGroupPrizes != null; LoadPrizes(t.AgeGroupPrizes);
         _species.Text = string.Join(", ", _svc.Data.Species.Select(s => s.Name));
         _speed.Text = (t.ScreenScrollSpeed ?? 40).ToString(); _pause.Text = (t.ScreenPauseSeconds ?? 5).ToString(); _hdr.Text = t.HeaderImageUrl ?? "";
         _links.Text = $"Public leaderboard: {_svc.PublicLeaderboardUrl}\nBig screen (TV, no sign-in): {_svc.BigScreenUrl}";
@@ -127,6 +137,7 @@ sealed class SetupView : UserControl
         _name.Text = ""; _year.Text = DateTime.Now.Year.ToString(); _date.Text = "";
         SelectTag(_status, "setup"); _public.IsChecked = true;
         SetDivs(Divisions.Defaults.Select(d => new DivisionRow { Name = d.Name, Min = d.Min, Max = d.Max }).ToList());
+        _prizesSupported = true; LoadPrizes(null);
         _species.Text = "Walleye, Perch, Pike, Crappie";
         _setupMsg.Text = "";
         _screenCard.IsVisible = _importCard.IsVisible = _exportCard.IsVisible = _danger.IsVisible = false;
@@ -148,8 +159,9 @@ sealed class SetupView : UserControl
         var rm = Btn("Remove"); rm.Foreground = Bad;
         row.Children.Add(rm);
         var entry = (name, min, max, (Control)row);
-        rm.Click += (_, _) => { _divs.Remove(entry); _divRows.Children.Remove(row); CheckDivs(); };
+        rm.Click += (_, _) => { _divs.Remove(entry); _divRows.Children.Remove(row); CheckDivs(); RenderPrizes(); };
         foreach (var tb in new[] { name, min, max }) tb.TextChanged += (_, _) => CheckDivs();
+        name.LostFocus += (_, _) => RenderPrizes();
         _divs.Add(entry); _divRows.Children.Add(row);
     }
 
@@ -172,6 +184,78 @@ sealed class SetupView : UserControl
         return list;
     }
 
+    // ------------------------------------------------------------------ prizes editor
+    void LoadPrizes(Dictionary<string, PrizeSet>? saved)
+    {
+        _prizeDraft.Clear();
+        foreach (var (k, v) in saved ?? []) _prizeDraft[k] = Prizes.Norm(v);
+        _prizeWarn.Text = _prizesSupported ? "" : "Prize settings need the age_group_prizes database update before they can be saved.";
+        RenderPrizes();
+    }
+
+    void ReadPrizeUi()
+    {
+        foreach (var (g, count, texts, _, _) in _prizeUi)
+            _prizeDraft[g] = new PrizeSet { Count = int.TryParse((count.Text ?? "").Trim(), out var n) ? n : 0, Prizes = texts.Select(t => t.Text ?? "").ToList() };
+    }
+
+    List<string> PrizeGroups() => Prizes.Groups(ReadDivs(out _).Select(d => d.Name));
+
+    void RenderPrizes()
+    {
+        ReadPrizeUi();
+        var open = _prizeUi.Where(x => x.exp.IsExpanded).Select(x => x.group).ToHashSet();
+        _prizeUi.Clear(); _prizeRows.Children.Clear();
+        foreach (var g in PrizeGroups())
+        {
+            var p = _prizeDraft.GetValueOrDefault(g) ?? new PrizeSet { Prizes = [] };
+            var count = Box(p.Count.ToString(), "0", 80);
+            var summary = Text("", 12, fg: Muted, wrap: false);
+            void Sum() { var n = _prizeDraft.GetValueOrDefault(g)?.Count ?? 0; summary.Text = n > 0 ? $"{n} prize{(n == 1 ? "" : "s")}" : "no prizes"; }
+            var list = new StackPanel { Spacing = 4 };
+            var texts = new List<TextBox>();
+            void Fill(PrizeSet ps)
+            {
+                list.Children.Clear(); texts.Clear();
+                for (int i = 0; i < ps.Count; i++)
+                {
+                    var tb = Box(ps.Prizes![i], Prizes.Default, 260); tb.MaxLength = 80;
+                    texts.Add(tb);
+                    list.Children.Add(Row(Text($"Prize {i + 1}", 12, wrap: false), tb));
+                }
+            }
+            Fill(Prizes.Norm(p));
+            var entry = (g, count, texts, new Expander(), summary);
+            count.TextChanged += (_, _) =>
+            {
+                if (!int.TryParse((count.Text ?? "").Trim(), out var n)) return;
+                ReadPrizeUi();
+                var resized = Prizes.Resize(_prizeDraft.GetValueOrDefault(g), n);
+                _prizeDraft[g] = resized;
+                Fill(resized); Sum();
+                if (resized.Count > 0) entry.Item4.IsExpanded = true;
+            };
+            var body = Col(6, Row(Text("Prize count", 12, wrap: false), count), list);
+            entry.Item4.Header = Row(Text(g, 13, true, wrap: false), summary);
+            entry.Item4.Content = body;
+            entry.Item4.HorizontalAlignment = HorizontalAlignment.Stretch;
+            entry.Item4.IsExpanded = open.Contains(g) || p.Count > 0;
+            _prizeUi.Add(entry);
+            Sum();
+            _prizeRows.Children.Add(entry.Item4);
+        }
+    }
+
+    Dictionary<string, PrizeSet>? ReadPrizes()
+    {
+        if (!_prizesSupported) return null;
+        ReadPrizeUi();
+        var result = new Dictionary<string, PrizeSet>();
+        foreach (var g in PrizeGroups())
+            if (_prizeDraft.TryGetValue(g, out var p)) result[g] = Prizes.Norm(p);
+        return result;
+    }
+
     void CheckDivs() { var l = ReadDivs(out var err); _divWarn.Text = string.Join(" ", (err != null ? [err] : new List<string>()).Concat(Divisions.Warnings(l))); }
 
     // ------------------------------------------------------------------ actions
@@ -189,6 +273,7 @@ sealed class SetupView : UserControl
             {
                 Name = _name.Text ?? "", YearText = _year.Text ?? "", EventDate = eventDate, Status = TagOf(_status) ?? "setup",
                 PublicVisible = _public.IsChecked == true, SpeciesText = _species.Text ?? "", Divisions = divs,
+                Prizes = ReadPrizes(),
             });
             if (message.StartsWith("Tournament saved")) Reload();
             Say(_setupMsg, message, ok);

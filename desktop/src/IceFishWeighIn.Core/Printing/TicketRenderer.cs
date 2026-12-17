@@ -121,13 +121,11 @@ public static class TicketRenderer
         y += Px(6);
         Text(d.Test ? "TEST PRINT" : "WEIGH TICKET" + (d.Reprint ? " – REPRINT" : ""), true, 8, y + Px(3));
         y += Px(6);
-        var no = d.TicketNo is int n && !d.Test ? $"Ticket #{n}" : d.Test ? "Ticket" : "Ticket # pending";
-        Text($"{no}  {d.Code}", true, 10, y + Px(3));
-        y += Px(8);
         var nameLines = Wrap(d.AnglerName, true, 15);
         for (int i = 0; i < nameLines.Count; i++) Text(nameLines[i], true, 15, y + Px(4) + i * Px(6));
         y += Px(5) + nameLines.Count * Px(6);
-        Text("Badge " + (d.Badge ?? "pending") + (string.IsNullOrEmpty(d.AgeGroup) ? "" : " • " + d.AgeGroup), false, 9, y, mono: true);
+        BadgeCode(c, d.Badge, cx, y, maxW, 11);
+        if (!string.IsNullOrEmpty(d.AgeGroup)) { y += Px(4.5); Text(d.AgeGroup!, false, 9, y); }
         y += Px(7);
         Text(d.Species, true, 13, y, upper: true);
         y += Px(9);
@@ -278,7 +276,6 @@ public static class TicketRenderer
         var name = (d.AnglerName ?? "").Trim();
         var species = d.Species.Length > 0 ? d.Species.ToUpperInvariant() : "";
         var weight = Codes.FormatLbs(d.WeightLbs);
-        var no = d.Test ? "TEST" : d.TicketNo is int n ? $"#{n}" : "# pending";
         var when = CentralTime.FormatShort(d.WeighedAt);
 
         using var namePaint = Make(true, 20);
@@ -297,11 +294,51 @@ public static class TicketRenderer
         y += gap;
         Line(weightPaint, weight);
         y += gap;
-        Line(noPaint, no);
+        BadgeCode(c, d.Test ? "TEST" : d.Badge, cx, y + noPaint.TextSize * 0.78f, tw, 15);
+        y += noPaint.TextSize * 1.1f;
         y += 14;
         Line(timePaint, when);
 
         return bmp;
+    }
+
+    /// <summary>The angler's full badge code (e.g. 2026_00042), bold and centered, baseline <paramref name="baseline"/>.
+    /// Shrinks to fit <paramref name="maxW"/>. Each "_" is drawn as a solid black bar 4 dots thick on the baseline
+    /// (the font's own underscore is a faint ~1.5-dot line at these sizes), like the angler ticket.</summary>
+    static void BadgeCode(SKCanvas c, string? code, float cx, float baseline, float maxW, double pt)
+    {
+        var s = string.IsNullOrWhiteSpace(code) ? "pending" : code.Trim();
+        using var paint = new SKPaint
+        {
+            Color = SKColors.Black, IsAntialias = true, Typeface = Face(true),
+            TextSize = (float)(pt * 300 / 72), TextAlign = SKTextAlign.Left,
+        };
+        var w = paint.MeasureText(s);
+        if (w > maxW && w > 0) paint.TextSize *= maxW / w;
+        float x = cx - paint.MeasureText(s) / 2;
+        using var solid = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill };
+        const float thick = BadgeRenderer.UnderscoreDots;
+        int i = 0;
+        while (i < s.Length)
+        {
+            int j = s.IndexOf('_', i);
+            if (j < 0) j = s.Length;
+            if (j > i)
+            {
+                var part = s[i..j];
+                c.DrawText(part, x, baseline, paint);
+                x += paint.MeasureText(part);
+            }
+            while (j < s.Length && s[j] == '_')
+            {
+                float adv = paint.MeasureText("_");
+                float inset = MathF.Max(1, adv * 0.08f);
+                c.DrawRect(MathF.Round(x + inset), MathF.Round(baseline - thick + 1), MathF.Max(2, adv - 2 * inset), thick, solid);
+                x += adv;
+                j++;
+            }
+            i = j;
+        }
     }
 
     /// <summary>Draws <paramref name="logo"/> as a solid black thermal silhouette (near-white paper is

@@ -12,6 +12,8 @@ public sealed class TournamentForm
     public bool PublicVisible { get; set; } = true;
     public string SpeciesText { get; set; } = "";
     public List<DivisionRow> Divisions { get; set; } = [];
+    /// <summary>Prizes by age group; null = don't change / don't send (e.g. database without the column).</summary>
+    public Dictionary<string, PrizeSet>? Prizes { get; set; }
 }
 
 /// <summary>Admin setup (needs Admin mode; RLS enforces it): tournament settings, species, youth divisions,
@@ -40,6 +42,16 @@ public sealed partial class WeighInService
             ["age_groups"] = new JsonArray(divs.Select(d => (JsonNode?)JsonValue.Create(d.Name)).ToArray()),
             ["age_group_ranges"] = new JsonObject(divs.Select(d => KeyValuePair.Create(d.Name, (JsonNode?)new JsonObject { ["min"] = d.Min, ["max"] = d.Max }))),
         };
+        // A new tournament with no prizes leaves the column at its default, so creating still works before the migration.
+        if (f.Prizes != null && (tid != null || f.Prizes.Values.Any(p => Prizes.Norm(p).Count > 0)))
+        {
+            var groups = Prizes.Groups(divs.Select(d => d.Name));
+            var po = new JsonObject();
+            foreach (var g in groups)
+                if (f.Prizes.TryGetValue(g, out var ps) && Prizes.Norm(ps) is { Count: > 0 } n)
+                    po[g] = new JsonObject { ["count"] = n.Count, ["prizes"] = new JsonArray(n.Prizes!.Select(x => (JsonNode?)JsonValue.Create(x.Trim().Length == 0 ? Prizes.Default : x.Trim())).ToArray()) };
+            row["age_group_prizes"] = po;
+        }
         var speciesNames = ParseSpecies(f.SpeciesText);
         Guid id;
         if (tid is not Guid existingId)
@@ -164,15 +176,18 @@ public sealed partial class WeighInService
     {
         if (Data.Tournament is null) throw new InvalidOperationException("No tournament selected.");
         var data = LocalBoards();
-        var rows = new List<object?[]> { new object?[] { "board", "section", "rank", "name", "species", "lbs", "weighed_at" } };
+        var rows = new List<object?[]> { new object?[] { "board", "section", "rank", "name", "species", "lbs", "weighed_at", "prize" } };
         foreach (var b in data["boards"]!.AsArray())
         {
             var sections = b!["groups"] is JsonArray g ? g.Select(x => (x!["name"]?.ToString() ?? "", x["rows"]!.AsArray())) : [("", b["rows"]!.AsArray())];
             foreach (var (name, rs) in sections)
+            {
+                var pz = b["key"]?.ToString() == "youth" ? Prizes.For(Data.Tournament?.AgeGroupPrizes, name) : null;
                 foreach (var r in rs)
                     rows.Add([b["title"]?.ToString(), name, r!["rank"]?.ToString(), r["name"]?.ToString(), r["species"]?.ToString(),
                         decimal.Parse(r["lbs"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
-                        r["weighed_at"]?.ToString() ?? ""]);
+                        r["weighed_at"]?.ToString() ?? "", Prizes.At(pz, int.Parse(r["rank"]!.ToString()))]);
+            }
         }
         return Csv.Write(rows);
     }
@@ -181,7 +196,7 @@ public sealed partial class WeighInService
     JsonObject LocalBoards()
     {
         var active = Data.Catches.Where(c => c.Status == "active").ToList();
-        JsonArray Best(Guid? speciesId, string? group)
+        JsonArray Best(Guid? speciesId, string? group, bool adultOnly = false)
         {
             var best = new Dictionary<Guid, Catch>();
             foreach (var c in active)
@@ -191,7 +206,8 @@ public sealed partial class WeighInService
                     || (c.WeightLbs == b.WeightLbs && (c.WeighedAt < b.WeighedAt || (c.WeighedAt == b.WeighedAt && (c.TicketNo ?? int.MaxValue) < (b.TicketNo ?? int.MaxValue)))))
                     best[c.ParticipantId] = c;
             }
-            var list = best.Values.Select(c => (c, p: ParticipantById(c.ParticipantId))).Where(x => x.p != null && (group == null || x.p.AgeGroup == group))
+            var list = best.Values.Select(c => (c, p: ParticipantById(c.ParticipantId))).Where(x => x.p != null && (group == null || x.p.AgeGroup == group)
+                    && (!adultOnly || Divisions.State(x.p, Data.Tournament) == "overall"))
                 .OrderByDescending(x => Math.Round(x.c.WeightLbs, 2)).ThenBy(x => x.c.WeighedAt).ThenBy(x => x.c.TicketNo ?? int.MaxValue).ThenBy(x => x.p!.DisplayName, StringComparer.Ordinal)
                 .Select((x, i) => (JsonNode)new JsonObject { ["rank"] = i + 1, ["name"] = x.p!.DisplayName, ["species"] = SpeciesById(x.c.SpeciesId)?.Name ?? "",
                     ["lbs"] = Math.Round(x.c.WeightLbs, 2), ["weighed_at"] = Iso(x.c.WeighedAt) });
@@ -202,7 +218,9 @@ public sealed partial class WeighInService
             ["boards"] = new JsonArray(
                 new JsonObject { ["key"] = "overall", ["title"] = "Overall", ["rows"] = Best(null, null) },
                 new JsonObject { ["key"] = "youth", ["title"] = "Youth Divisions", ["rows"] = new JsonArray(),
-                    ["groups"] = new JsonArray((Data.Tournament?.AgeGroups ?? []).Select(g => (JsonNode)new JsonObject { ["name"] = g, ["rows"] = Best(null, g) }).ToArray()) },
+                    ["groups"] = new JsonArray(
+                        ((Data.Tournament?.AgeGroups ?? []).Any(g => g.Equals(Prizes.Adult, StringComparison.OrdinalIgnoreCase)) ? [] : new List<JsonNode?> { new JsonObject { ["name"] = Prizes.Adult, ["rows"] = Best(null, null, true) } })
+                        .Concat((Data.Tournament?.AgeGroups ?? []).Select(g => (JsonNode?)new JsonObject { ["name"] = g, ["rows"] = Best(null, g) })).ToArray()) },
                 new JsonObject { ["key"] = "species", ["title"] = "Species", ["rows"] = new JsonArray(),
                     ["groups"] = new JsonArray(Data.Species.Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["rows"] = Best(s.Id, null) }).ToArray()) }),
         };
