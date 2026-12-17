@@ -37,13 +37,13 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         }
     }
 
-    /// <summary>Prints another 62 mm-wide black-and-white image (the badge card) through the same printer paths.
-    /// One attempt, no fallback — same rules as tickets.</summary>
-    public async Task PrintBitmapAsync(Func<SKBitmap> render, int heightHundredths, string documentName, CancellationToken ct = default)
+    /// <summary>Prints an angler ticket (62 × 29 mm: name, #, Code 128) through the same printer paths.
+    /// One attempt, no fallback — same rules as tickets. Direct raster: DK-11209 die-cut or DK-22205
+    /// continuous, whichever paper is selected (271 rows either way). Windows driver: the full 62 × 29 mm
+    /// label image on a 62 × 29 mm page.</summary>
+    public async Task PrintAnglerTicketAsync(BadgeData card, CancellationToken ct = default)
     {
         var s = settings();
-        if (QlMedia.FromPaper(s.Paper).IsDieCut)
-            throw new PrintException("Badge cards need 62 mm continuous tape (DK-22205). Settings is on DK-11209 (62×29 mm die-cut).", sent: false);
         switch (s.PrintMode)
         {
             case PrintMode.Off:
@@ -54,22 +54,25 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
                 DirectTarget target;
                 try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
                 catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-                var job = await Task.Run(() => { using var bmp = render(); return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), pack: QlPack.For(model, s)); }, ct);
+                var media = QlMedia.FromPaper(s.Paper);
+                var job = await Task.Run(() => BuildAnglerTicketJob(model, card, media, QlPack.For(model, s)), ct);
                 if (target.IsTcp) await SendTcpAsync(target, job, ct);
                 else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
                 break;
             }
             default:
             {
-                var png = await Task.Run(() =>
-                {
-                    using var bmp = render(); using var img = SKImage.FromBitmap(bmp); using var data = img.Encode(SKEncodedImageFormat.Png, 100);
-                    return data.ToArray();
-                }, ct);
-                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, heightHundredths, documentName), ct);
+                var png = await Task.Run(() => BadgeRenderer.RenderPng(card), ct);
+                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, BadgeRenderer.HeightHundredths, "Ice Fish Fest angler ticket"), ct);
                 break;
             }
         }
+    }
+
+    public static byte[] BuildAnglerTicketJob(QlModel model, BadgeData card, QlMedia? media = null, QlPack? pack = null)
+    {
+        using var bmp = BadgeRenderer.Render(card);
+        return QlRaster.BuildJob(model, BadgeRenderer.ToPrintableRows(bmp), media ?? QlMedia.Continuous62, pack);
     }
 
     public static byte[] BuildJob(QlModel model, TicketData ticket, QlMedia? media = null, QlPack? pack = null)

@@ -1180,26 +1180,63 @@ function findParticipant() {
 
 // ---------------------------------------------------------------- printing
 function showPrintPreview(html) { $('printPreviewContent').innerHTML = html; $('printArea').innerHTML = html; openModal('printPreviewModal'); }
-function doPrint() { try { window.print(); } catch (e) { alert('Print dialog blocked. Use the browser menu to print.'); } }
+function doPrint() {
+  const card = !!document.querySelector('#printArea .print-card');
+  if (card) anglerCardPageCss(true);
+  try { window.print(); } catch (e) { alert('Print dialog blocked. Use the browser menu to print.'); }
+  if (card && !S.keepTicketPage) anglerCardPageCss(false);
+}
 function printParticipantCardById(id) { const p = S.participants.find(x => x.id === id); if (p?.participant_code) printParticipantCard(p); }
+// "#42" from "2027_00042" (the barcode still carries the full badge number), like desktop BadgeData.NumberText.
+function anglerNumberText(code) {
+  const c = String(code || '').trim();
+  if (!c) return '# pending';
+  const u = c.indexOf('_');
+  let seq = u >= 0 ? c.slice(u + 1) : c;
+  if (/^\d+$/.test(seq)) { seq = seq.replace(/^0+/, '') || '0'; }
+  return '#' + seq;
+}
+// Age group · holes line, like desktop BadgeData.GroupText(): youth division or "Adult" (Overall only), plus "1 Hole" / "2 Holes".
+function anglerGroupText(p) {
+  const bits = [];
+  if (p.age_group) bits.push(String(p.age_group).trim());
+  else if (divisionState(p) === 'overall') bits.push('Adult');
+  if (p.hole_tickets === 1) bits.push('1 Hole');
+  else if (p.hole_tickets === 2) bits.push('2 Holes');
+  return bits.filter(Boolean).join(' · ');
+}
 function printParticipantCard(p) {
-  const card = `<div class="print-card">
-      <div class="font-bold text-sm">${esc(S.t?.name || 'Tournament')}</div>
-      <div class="text-lg font-bold mt-1">${esc(p.display_name)}</div>
-      <div class="text-xs mb-2">${esc(p.age_group || '')}${p.age != null ? (p.age_group ? ' • ' : '') + 'Age ' + p.age : ''}${p.hole_tickets ? ' • ' + holesText(p) : ''}</div>
-      <svg class="bc"></svg>
-      <div class="qr mx-auto my-1" style="width:80px"></div>
-      <div class="font-mono text-xs mt-1">${esc(p.participant_code)}</div>
-    </div>`;
+  const card = `<div class="print-card"><div class="ac-body">
+      <div class="ac-name">${esc(p.display_name)}</div>
+      ${anglerGroupText(p) ? `<div class="ac-group">${esc(anglerGroupText(p))}</div>` : ''}
+      <svg class="ac-bc"></svg>
+      <div class="ac-num">${esc(anglerNumberText(p.participant_code))}</div>
+    </div></div>`;
   showPrintPreview(card);
   setTimeout(() => {
-    document.querySelectorAll('#printPreviewContent .bc, #printArea .bc').forEach(svg => {
-      try { JsBarcode(svg, p.participant_code, { format: 'CODE128', width: 1.5, height: 40, displayValue: false }); } catch (e) {}
+    document.querySelectorAll('#printPreviewContent .ac-bc, #printArea .ac-bc').forEach(svg => {
+      // margin 10 = 10-module quiet zones inside the SVG; integer module width keeps bars crisp.
+      try { JsBarcode(svg, p.participant_code, { format: 'CODE128', width: 2, height: 60, margin: 0, displayValue: false }); } catch (e) {}
     });
-    document.querySelectorAll('#printPreviewContent .qr, #printArea .qr').forEach(div => {
-      try { new QRCode(div, { text: p.participant_code, width: 80, height: 80 }); } catch (e) {}
-    });
+    fitAnglerCardNames();
   }, 30);
+}
+// Long names and group lines shrink to fit the 59 mm content width.
+function fitAnglerCardNames() {
+  document.querySelectorAll('#printPreviewContent .ac-name, #printArea .ac-name, #printPreviewContent .ac-group, #printArea .ac-group').forEach(el => {
+    el.style.fontSize = '';
+    const pt = el.classList.contains('ac-group') ? 9 : 15;
+    const max = el.parentElement.clientWidth;
+    if (max > 0 && el.scrollWidth > max) el.style.fontSize = (pt * max / el.scrollWidth * 0.98) + 'pt';
+  });
+}
+// Page size 62 × 29 mm only while an angler ticket prints (same as the DK-11209 weigh ticket page).
+function anglerCardPageCss(on) {
+  let pg = $('ticketPageCss');
+  if (!pg) { pg = document.createElement('style'); pg.id = 'ticketPageCss'; document.head.appendChild(pg); }
+  if (!on) { pg.textContent = ''; return; }
+  const hide = '@media print { html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; } body > *:not(#printArea) { display: none !important; } #printArea { position: static !important; margin: 0; padding: 0; } html, body, #printArea { width: 62mm; height: 29mm; overflow: hidden; } }';
+  pg.textContent = '@page { size: 62mm 29mm; margin: 0; } ' + hide;
 }
 // Weigh ticket: default is 62×85 mm DK-22205 continuous (see @page in printWeighTicketBrowser).
 // Ticket format is per-device (localStorage). 'dk11209' is the 62×29 mm die-cut portrait layout.

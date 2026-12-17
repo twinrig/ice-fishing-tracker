@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.8 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.9 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -51,8 +51,8 @@ records every change, exactly like the website.
 
 ## Participants
 
-* **Find by number** shows the angler's **badge card** (name, division / age / hole tickets, barcode, QR code
-  and number) with a **Print card** button. Every row in the list has **Edit** and **Print Card**.
+* **Find by number** shows the angler's **angler ticket** (name, age group · hole count, Code 128 barcode,
+  and the number small underneath; no QR code) with a **Print card** button. Every row in the list has **Edit** and **Print Card**.
 * **+ Walk-up registration**: name, age or birth date (age is worked out as of the event date), email,
   phone, one/two hole ticket — the same checks as the website. Kids are placed in their youth division
   automatically. The app keeps ~25 badge numbers reserved on the laptop, so walk-ups get a number (and a
@@ -60,9 +60,9 @@ records every change, exactly like the website.
 * Filter by name or number; type `!` to list anglers who still need an age. The counts line shows adults,
   one/two-hole tickets, missing ages and missing email/phone.
 
-The badge card is 62 mm × 3.5 in and prints through the same printer settings as tickets (Direct to a QL,
-or a Windows printer with paper "label" = 62 mm × 3.5 in page, "letter" = top-left of the sheet). Badge cards
-need 62 mm continuous tape (DK-22205), not DK-11209.
+The angler ticket (badge card) is 62 × 29 mm landscape and prints through the same printer settings as tickets (Direct to a QL,
+or a Windows printer with paper "label" or "dk11209" = 62 × 29 mm page, "letter" = top-left of the sheet). It
+prints on DK-11209 die-cut labels and on DK-22205 continuous tape.
 
 ## Setup (Admin mode)
 
@@ -125,8 +125,8 @@ QR, and the "WEIGH TICKET – REPRINT" line are omitted so the type can stay lar
 271×696 layout is rotated 90° counter-clockwise onto the 696×271 raster (feed is the short side).
 That matches a v0.2.4 print photographed with the 62 mm side vertical and the old text reading
 downward — same hold, now upright left to right. The calibration pattern and DK-22205 tickets are
-unchanged. Switch back to **Label** before loading DK-22205 again. Badge cards are 62 mm × 3.5 in
-and need continuous tape — the app will refuse to print a card while DK-11209 is selected.
+unchanged. Switch back to **Label** before loading DK-22205 again. Angler tickets (badge cards) are 62 × 29 mm
+landscape and print on DK-11209 as well as continuous tape.
 
 A **Print calibration pattern** button in Setup → Printer (Direct mode only) sends a 696×271 test label
 (1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)

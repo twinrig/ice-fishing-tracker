@@ -64,7 +64,7 @@ public static class Dialogs
     // ------------------------------------------------------------------ badge card preview + print
     public static async Task Badge(Window owner, WeighInService svc, Participant p)
     {
-        var d = new Dlg("Badge card – " + p.DisplayName, 380);
+        var d = new Dlg("Angler ticket – " + p.DisplayName, 440);
         var msg = Msg();
         if (string.IsNullOrEmpty(p.ParticipantCode))
             d.Body.Children.Add(Text("This participant has no badge number yet – it's assigned when the registration uploads. Print the card from the Participants list after that."));
@@ -72,7 +72,7 @@ public static class Dialogs
         {
             using (var ms = new MemoryStream(BadgeRenderer.RenderPng(BadgeData.From(p, svc.Data.Tournament))))
                 d.Body.Children.Add(new Border { BorderBrush = Line, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center,
-                    Child = new Image { Source = new Bitmap(ms), Width = 244, Height = 350 } });
+                    Child = new Image { Source = new Bitmap(ms), Width = 366, Height = 171 } });
             var print = Btn("Print card", async () =>
             {
                 Say(msg, "Printing…");

@@ -67,23 +67,25 @@ public class V02Tests
     }
 
     [Fact]
-    public void BadgeBarcodeAndQrDecode()
+    public void AnglerTicketBarcodeDecodesToBadgeNumber()
     {
-        var d = BadgeData.From(new Participant { DisplayName = "Jane Doe", ParticipantCode = "2026_00042", AgeGroup = "Kids 12 & Under", Age = 9, HoleTickets = 2 }, T);
-        Assert.Equal("Kids 12 & Under • Age 9 • Two hole ticket", d.Details);
+        var d = BadgeData.From(new Participant { DisplayName = "Jane Sample", ParticipantCode = "2026_00042", AgeGroup = "Kids 12 & Under", Age = 9, HoleTickets = 2 }, T);
+        Assert.Equal("#42", d.NumberText);
         using var bmp = BadgeRenderer.Render(d);
-        Assert.Equal((732, 1050), (bmp.Width, bmp.Height));
+        Assert.Equal((696, 271), (bmp.Width, bmp.Height));
+        Assert.Equal("2026_00042", DecodeCode128(bmp));
+        // The raster job for an angler ticket: 271 rows (29 mm), continuous by default.
+        var job = QlRaster.BuildJob(QlRaster.QL800, BadgeRenderer.ToPrintableRows(bmp));
+        Assert.Equal(400 + 2 + 4 + 13 + 4 + 4 + 4 + 5 + 271 * (90 + 3) + 1, job.Length);
+    }
+
+    internal static string? DecodeCode128(SKBitmap bmp)
+    {
         var lum = new byte[bmp.Width * bmp.Height];
         for (int y = 0; y < bmp.Height; y++) for (int x = 0; x < bmp.Width; x++) lum[y * bmp.Width + x] = TicketRenderer.IsBlack(bmp.GetPixel(x, y)) ? (byte)0 : (byte)255;
         var src = new ZXing.RGBLuminanceSource(lum, bmp.Width, bmp.Height, ZXing.RGBLuminanceSource.BitmapFormat.Gray8);
         var hints = new Dictionary<ZXing.DecodeHintType, object> { [ZXing.DecodeHintType.TRY_HARDER] = true };
-        var qr = new ZXing.QrCode.QRCodeReader().decode(new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)), hints);
-        Assert.Equal("2026_00042", qr?.Text);
-        var bar = new ZXing.OneD.Code128Reader().decode(new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)), hints);
-        Assert.Equal("2026_00042", bar?.Text);
-        // The raster job for a badge is the same command set, just more rows.
-        var job = QlRaster.BuildJob(QlRaster.QL800, TicketRenderer.ToPrintableRows(bmp));
-        Assert.Equal(400 + 2 + 4 + 13 + 4 + 4 + 4 + 5 + 1050 * (90 + 3) + 1, job.Length);
+        return new ZXing.OneD.Code128Reader().decode(new ZXing.BinaryBitmap(new ZXing.Common.HybridBinarizer(src)), hints)?.Text;
     }
 
     // ------------------------------------------------------------------ service (fake Supabase)

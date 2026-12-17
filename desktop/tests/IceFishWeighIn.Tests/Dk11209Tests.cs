@@ -223,20 +223,6 @@ public class Dk11209Tests
     }
 
     [Fact]
-    public async Task BadgeCardsAreRefusedOnDieCut()
-    {
-        var printer = new TicketPrinter(() => new StationSettings
-        {
-            PrintMode = PrintMode.Direct, DirectModel = "QL-1060N",
-            DirectTarget = "tcp://127.0.0.1:9100", Paper = "dk11209",
-        });
-        var ex = await Assert.ThrowsAsync<PrintException>(() => printer.PrintBitmapAsync(
-            () => new SKBitmap(732, 1050), 350, "Badge"));
-        Assert.False(ex.Sent);
-        Assert.Contains("DK-11209", ex.Message, StringComparison.OrdinalIgnoreCase);
-    }
-
-    [Fact]
     public void Ql1060NDieCutJobBytesMatchSeriesManual()
     {
         // Brother QL-500…1060N raster command reference v6.00, command details + 3.1 print-data sequence.

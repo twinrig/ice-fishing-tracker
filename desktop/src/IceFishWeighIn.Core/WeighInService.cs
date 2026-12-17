@@ -481,11 +481,11 @@ public sealed partial class WeighInService
         finally { Notify(); }
     }
 
-    /// <summary>Badge card (tournament, name, division/age/holes, barcode, QR, number).</summary>
+    /// <summary>Angler ticket, 62 × 29 mm (name, #, Code 128 barcode; no QR).</summary>
     public Task PrintBadgeAsync(Participant p)
     {
         if (string.IsNullOrEmpty(p.ParticipantCode)) throw new PrintException("This participant has no badge number yet (it's assigned when it uploads).", sent: false);
         var card = BadgeData.From(p, Data.Tournament);
-        return Printer.PrintBitmapAsync(() => BadgeRenderer.Render(card), BadgeRenderer.HeightHundredths, "Ice Fish Fest badge");
+        return Printer.PrintAnglerTicketAsync(card);
     }
 }
