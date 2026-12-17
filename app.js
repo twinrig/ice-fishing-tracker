@@ -1187,14 +1187,10 @@ function doPrint() {
   if (card && !S.keepTicketPage) anglerCardPageCss(false);
 }
 function printParticipantCardById(id) { const p = S.participants.find(x => x.id === id); if (p?.participant_code) printParticipantCard(p); }
-// "#42" from "2027_00042" (the barcode still carries the full badge number), like desktop BadgeData.NumberText.
+// The full badge code as stored (e.g. "2026_00042"), like desktop BadgeData.NumberText.
 function anglerNumberText(code) {
   const c = String(code || '').trim();
-  if (!c) return '# pending';
-  const u = c.indexOf('_');
-  let seq = u >= 0 ? c.slice(u + 1) : c;
-  if (/^\d+$/.test(seq)) { seq = seq.replace(/^0+/, '') || '0'; }
-  return '#' + seq;
+  return c || 'pending';
 }
 // Age group · holes line, like desktop BadgeData.GroupText(): youth division or "Adult" (Overall only), plus "1 Hole" / "2 Holes".
 function anglerGroupText(p) {

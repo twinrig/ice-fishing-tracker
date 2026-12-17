@@ -38,24 +38,9 @@ public sealed record BadgeData
         return string.Join(" · ", bits.Where(b => b.Length > 0));
     }
 
-    /// <summary>The angler number as printed: "#" + the sequence part without leading zeros
-    /// ("2026_00042" → "#42"). The barcode still carries the full badge number.</summary>
-    public string NumberText
-    {
-        get
-        {
-            var c = Code.Trim();
-            if (c.Length == 0) return "# pending";
-            int u = c.IndexOf('_');
-            var seq = u >= 0 ? c[(u + 1)..] : c;
-            if (seq.Length > 0 && seq.All(char.IsAsciiDigit))
-            {
-                seq = seq.TrimStart('0');
-                if (seq.Length == 0) seq = "0";
-            }
-            return "#" + seq;
-        }
-    }
+    /// <summary>The angler number as printed under the barcode: the full badge code as stored
+    /// (e.g. "2026_00042"), the same value the barcode carries.</summary>
+    public string NumberText => Code.Trim().Length > 0 ? Code.Trim() : "pending";
 }
 
 /// <summary>Angler ticket, 62 mm wide × 29 mm tall (landscape) at 300 dpi, black on white, top to bottom:
@@ -166,8 +151,52 @@ public static class BadgeRenderer
             y += barH;
         }
         y += gapNum - numPaint.FontMetrics.Ascent;
-        c.DrawText(number, cx, y, numPaint);
+        DrawNumber(c, number, cx, y, numPaint, black);
         return bmp;
+    }
+
+    /// <summary>Thickness of the drawn underscore in the badge code, in dots (300 dpi).</summary>
+    public const int UnderscoreDots = 4;
+
+    /// <summary>Draws the badge code centered at <paramref name="cx"/> on baseline <paramref name="baseline"/>.
+    /// Liberation Sans' underscore sits below the baseline and is only ~1.5 dots thick at 9 pt, so at 300 dpi
+    /// it comes out as a faint gray line (or is clipped near the bottom edge). Each "_" is therefore drawn as a
+    /// solid black bar <see cref="UnderscoreDots"/> dots thick, sitting on the baseline like the digits, spanning
+    /// the underscore's advance width.</summary>
+    static void DrawNumber(SKCanvas c, string s, float cx, float baseline, SKPaint paint, SKPaint black)
+    {
+        int u = s.IndexOf('_');
+        if (u < 0) { c.DrawText(s, cx, baseline, paint); return; }
+        var saved = paint.TextAlign;
+        paint.TextAlign = SKTextAlign.Left;
+        float scaleX = paint.TextScaleX;
+        float total = paint.MeasureText(s);
+        float x = MathF.Round(cx - total / 2);
+        int i = 0;
+        while (i < s.Length)
+        {
+            int j = s.IndexOf('_', i);
+            if (j < 0) j = s.Length;
+            if (j > i)
+            {
+                var part = s[i..j];
+                c.DrawText(part, x, baseline, paint);
+                x += paint.MeasureText(part);
+            }
+            while (j < s.Length && s[j] == '_')
+            {
+                float adv = paint.MeasureText("_") ;
+                float inset = MathF.Max(1, adv * 0.08f);
+                float top = baseline - UnderscoreDots + 1; // bottom row sits on the baseline
+                // keep the bar inside the bitmap
+                if (top + UnderscoreDots > c.DeviceClipBounds.Bottom) top = c.DeviceClipBounds.Bottom - UnderscoreDots;
+                c.DrawRect(MathF.Round(x + inset), MathF.Round(top), MathF.Max(2, adv * scaleX - 2 * inset), UnderscoreDots, black);
+                x += adv;
+                j++;
+            }
+            i = j;
+        }
+        paint.TextAlign = saved;
     }
 
     /// <summary>Full label as held, 732 × 343 (62 × 29 mm), with the printable image centered.</summary>

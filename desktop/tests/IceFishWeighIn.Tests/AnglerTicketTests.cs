@@ -12,12 +12,12 @@ public class AnglerTicketTests
             new Tournament { Name = "Sample Derby" });
 
     [Theory]
-    [InlineData("2027_00042", "#42")]
-    [InlineData("2027_01234", "#1234")]
-    [InlineData("2027_00007", "#7")]
-    [InlineData("88", "#88")]
-    [InlineData("", "# pending")]
-    public void NumberTextIsHashPlusSequence(string code, string want) =>
+    [InlineData("2027_00042", "2027_00042")]
+    [InlineData("2027_01234", "2027_01234")]
+    [InlineData("2026_00007", "2026_00007")]
+    [InlineData(" 2026_00088 ", "2026_00088")]
+    [InlineData("", "pending")]
+    public void NumberTextIsFullBadgeCode(string code, string want) =>
         Assert.Equal(want, new BadgeData { Code = code }.NumberText);
 
     [Fact]
@@ -202,5 +202,46 @@ public class AnglerTicketTests
         Assert.True(numH < nameH * 0.75, $"# height {numH} vs name {nameH}"); // # is small
         Assert.True(bands[3].Top > bar.Bottom);   // # under the barcode
         Assert.True(bands[1].Top > bands[0].Bottom && bands[1].Bottom < bar.Top); // group between name and barcode
+    }
+
+    [Theory]
+    [InlineData("Jane Sample", "Kids 12 & Under", 2)]
+    [InlineData("Jane Sample", null, 0)]
+    [InlineData("Bartholomew Featherstonehaugh-Montgomery", "Teenage 13 to 17", 1)]
+    public void UnderscoreInBadgeCodeIsSolidBlackAndNotClipped(string name, string? group, int holes)
+    {
+        var d = BadgeData.From(new Participant { DisplayName = name, ParticipantCode = "2026_00042", AgeGroup = group, Age = 9, HoleTickets = holes == 0 ? null : holes }, TT);
+        using var bmp = BadgeRenderer.Render(d);
+        // Number band = last band of inked rows.
+        bool Ink(int x, int y) => TicketRenderer.IsBlack(bmp.GetPixel(x, y));
+        bool RowInk(int y) => Enumerable.Range(0, bmp.Width).Any(x => Ink(x, y));
+        int bottom = bmp.Height - 1;
+        while (bottom > 0 && !RowInk(bottom)) bottom--;
+        int top = bottom;
+        while (top > 0 && RowInk(top - 1)) top--;
+        // Widest gap between glyphs in the upper half of the digits is where "_" sits.
+        int half = top + (bottom - top) / 2;
+        var gaps = new List<(int A, int B)>();
+        int? start = null;
+        for (int x = 0; x <= bmp.Width; x++)
+        {
+            bool ink = x < bmp.Width && Enumerable.Range(top, half - top).Any(y => Ink(x, y));
+            if (!ink && start == null) start = x;
+            if (ink && start != null) { gaps.Add((start.Value, x - 1)); start = null; }
+        }
+        int x0 = Enumerable.Range(0, bmp.Width).First(x => Enumerable.Range(top, bottom - top + 1).Any(y => Ink(x, y)));
+        int x1 = Enumerable.Range(0, bmp.Width).Last(x => Enumerable.Range(top, bottom - top + 1).Any(y => Ink(x, y)));
+        var gap = gaps.Where(g => g.A > x0 && g.B < x1).OrderByDescending(g => g.B - g.A).First();
+        // Count fully black rows across the middle of the gap.
+        int xm = (gap.A + gap.B) / 2;
+        var blackRows = Enumerable.Range(top, bmp.Height - top).Where(y => Ink(xm, y)).ToList();
+        Assert.True(blackRows.Count >= 3, $"underscore is {blackRows.Count} black rows thick");
+        Assert.True(blackRows[^1] <= bmp.Height - 2, $"underscore reaches row {blackRows[^1]} of {bmp.Height}");
+        foreach (int y in blackRows)
+            for (int x = gap.A + 3; x <= gap.B - 3; x++)
+                Assert.True(bmp.GetPixel(x, y).Red < 40, $"underscore pixel ({x},{y}) is gray");
+        // The bar sits on the baseline: its bottom is within a dot of the digits' bottom.
+        int digitBottom = Enumerable.Range(top, bottom - top + 1).Last(y => Ink(x0 + 2, y) || Ink(x1 - 2, y));
+        Assert.True(Math.Abs(blackRows[^1] - digitBottom) <= 2, $"underscore bottom {blackRows[^1]}, digits bottom {digitBottom}");
     }
 }

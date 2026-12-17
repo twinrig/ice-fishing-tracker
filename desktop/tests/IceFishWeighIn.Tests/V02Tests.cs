@@ -70,7 +70,7 @@ public class V02Tests
     public void AnglerTicketBarcodeDecodesToBadgeNumber()
     {
         var d = BadgeData.From(new Participant { DisplayName = "Jane Sample", ParticipantCode = "2026_00042", AgeGroup = "Kids 12 & Under", Age = 9, HoleTickets = 2 }, T);
-        Assert.Equal("#42", d.NumberText);
+        Assert.Equal("2026_00042", d.NumberText);
         using var bmp = BadgeRenderer.Render(d);
         Assert.Equal((696, 271), (bmp.Width, bmp.Height));
         Assert.Equal("2026_00042", DecodeCode128(bmp));
