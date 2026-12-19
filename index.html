@@ -223,6 +223,22 @@
     box-shadow: 0 0 0 1000px #fff inset;
   }
   #signInModal button[type="button"] { color: #0f172a; background: #fff; }
+  /* All modal cards stay dark-on-white when body.lb-view / body.screen-mode sets color: #fff. */
+  #pinModal > form, #signInModal > form, #issueModal > form, #deleteModal > form,
+  #modal > div, #ticketModal > div, #queueModal > div, #printPreviewModal > div {
+    color: #0f172a;
+  }
+  #pinModal input, #deleteModal input,
+  #issueModal input, #issueModal select, #issueModal textarea,
+  #modal input:not([type="radio"]):not([type="checkbox"]), #modal select, #modal textarea,
+  #ticketModal input:not([type="hidden"]), #ticketModal select, #ticketModal textarea {
+    color: #0f172a;
+    caret-color: #0f172a;
+    background-color: #fff;
+  }
+  #pinModal input::placeholder, #deleteModal input::placeholder,
+  #issueModal input::placeholder, #issueModal textarea::placeholder,
+  #modal input::placeholder, #ticketModal input::placeholder { color: #64748b; opacity: 1; }
 </style>
 </head>
 <body class="text-slate-900">
@@ -721,7 +737,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261218a"></script>
-<script src="app.js?v=20261218a"></script>
+<script src="config.js?v=20261219a"></script>
+<script src="app.js?v=20261219a"></script>
 </body>
 </html>
