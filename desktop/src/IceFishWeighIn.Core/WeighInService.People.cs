@@ -11,6 +11,7 @@ public sealed class ParticipantForm
     public string Email { get; set; } = "";
     public string Phone { get; set; } = "";
     public int? Holes { get; set; }
+    public string Notes { get; set; } = "";
 }
 
 /// <summary>Participants (Normal mode): walk-ups, edits, badge numbers reserved for offline use, and
@@ -74,10 +75,12 @@ public sealed partial class WeighInService
         if (!Divisions.ValidPhone(phone)) return new("Enter a phone number with at least 7 digits.", null, false);
         if (f.Holes is not (1 or 2)) return new("Choose a one hole or two hole ticket.", null, false);
 
+        var notes = string.IsNullOrWhiteSpace(f.Notes) ? null : f.Notes.Trim();
         var fields = new JsonObject
         {
             ["display_name"] = name, ["age"] = age, ["birth_date"] = birth, ["age_group"] = Divisions.ForAge(t, age),
             ["age_group_override"] = false, ["email"] = email, ["phone"] = phone, ["hole_tickets"] = f.Holes,
+            ["notes"] = notes,
         };
         if (editingId is Guid id)
         {

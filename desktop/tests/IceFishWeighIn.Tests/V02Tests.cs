@@ -222,6 +222,29 @@ public class V02Tests
     }
 
     [Fact]
+    public void NormalStaffCanEditParticipantDayOfPreservingBadgeAndId()
+    {
+        var (svc, _, orig, _) = Make((_, _) => throw new HttpRequestException("offline"));
+        Assert.False(svc.AdminMode);
+        var edited = svc.SaveParticipant(orig.Id, new ParticipantForm
+        {
+            Name = "Jane Updated", AgeText = "14", Email = "jane2@example.com", Phone = "5559876543",
+            Holes = 2, Notes = "upgraded at gate",
+        });
+        Assert.Null(edited.Error);
+        Assert.False(edited.Created);
+        Assert.Equal(orig.Id, edited.Participant!.Id);
+        Assert.Equal(orig.ParticipantCode, edited.Participant.ParticipantCode);
+        Assert.Equal("Jane Updated", edited.Participant.DisplayName);
+        Assert.Equal("Teenage 13 to 17", edited.Participant.AgeGroup);
+        Assert.Equal(2, edited.Participant.HoleTickets);
+        Assert.Equal("upgraded at gate", edited.Participant.Notes);
+        var op = Assert.Single(svc.Queue);
+        Assert.Equal(("update", "participants", orig.Id), (op.Kind, op.Table, op.Id));
+        Assert.False(op.Patch!.ContainsKey("participant_code"));
+    }
+
+    [Fact]
     public async Task WalkupUploadsWithIgnoreDuplicates()
     {
         var (svc, fake, _, _) = Make((r, _) => r.Method == HttpMethod.Post ? new HttpResponseMessage(HttpStatusCode.Created)

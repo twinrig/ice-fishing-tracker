@@ -36,7 +36,7 @@ public sealed class Tournament
     public int? ScreenScrollSpeed { get; set; }
     public int? ScreenPauseSeconds { get; set; }
     public string? HeaderImageUrl { get; set; }
-    /// <summary>Prizes per age group ("Adult" and each youth division): {"Adult": {"count": 15, "prizes": [...]}}.
+    /// <summary>Leaderboard prizes keyed by board/section name ("Overall", youth division, or species).
     /// Null when the database doesn't have the age_group_prizes column yet; {} = no prizes.</summary>
     public Dictionary<string, PrizeSet>? AgeGroupPrizes { get; set; }
     public override string ToString() => $"{Name} ({Year}){(Status == "active" ? " • live" : "")}";
@@ -52,7 +52,8 @@ public static class Prizes
 {
     public const string Default = "Prize Winner";
     public const int Max = 100;
-    public const string Adult = "Adult";
+    public const string Overall = "Overall";
+    static readonly HashSet<string> PanfishSpecies = new(StringComparer.OrdinalIgnoreCase) { "Crappie", "Perch", "Bluegill" };
 
     public static PrizeSet Norm(PrizeSet? v)
     {
@@ -74,11 +75,47 @@ public static class Prizes
         return new PrizeSet { Count = count, Prizes = Enumerable.Range(0, count).Select(i => i < old.Count && !string.IsNullOrWhiteSpace(old[i]) ? old[i] : Default).ToList() };
     }
 
-    /// <summary>Age groups that have prizes: Adult (unless a youth division is named Adult) then each youth division.</summary>
-    public static List<string> Groups(IEnumerable<string> divisions)
+    /// <summary>Leaderboard sections that can have prizes: Overall, each youth division, and each species (no separate Adult board).</summary>
+    public static List<string> Groups(IEnumerable<string> divisions, IEnumerable<string>? species = null)
     {
-        var names = divisions.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
-        return names.Any(n => n.Equals(Adult, StringComparison.OrdinalIgnoreCase)) ? names : [Adult, .. names];
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var outList = new List<string>();
+        void Add(string? n)
+        {
+            var s = (n ?? "").Trim();
+            if (s.Length > 0 && seen.Add(s)) outList.Add(s);
+        }
+        Add(Overall);
+        foreach (var d in divisions) Add(d);
+        if (species != null) foreach (var sp in species) Add(sp);
+        return outList;
+    }
+
+    /// <summary>Default tournament prize structure: Overall (1st $5,000, 2nd–20th Prize Winner),
+    /// each youth division (1st $750, 2nd $400, 3rd $350, 4th–15th Prize Winner),
+    /// and panfish species Crappie/Perch/Bluegill (1st Prize Winner).</summary>
+    public static Dictionary<string, PrizeSet> Defaults(IEnumerable<string> divisions, IEnumerable<string>? species = null)
+    {
+        var result = new Dictionary<string, PrizeSet>
+        {
+            [Overall] = new PrizeSet { Count = 20, Prizes = ["$5,000", .. Enumerable.Repeat(Default, 19)] },
+        };
+        foreach (var raw in divisions)
+        {
+            var name = (raw ?? "").Trim();
+            if (name.Length == 0 || name.Equals(Overall, StringComparison.OrdinalIgnoreCase)) continue;
+            result[name] = new PrizeSet { Count = 15, Prizes = ["$750", "$400", "$350", .. Enumerable.Repeat(Default, 12)] };
+        }
+        if (species != null)
+        {
+            foreach (var raw in species)
+            {
+                var name = (raw ?? "").Trim();
+                if (name.Length > 0 && PanfishSpecies.Contains(name))
+                    result[name] = new PrizeSet { Count = 1, Prizes = [Default] };
+            }
+        }
+        return result;
     }
 }
 
@@ -102,6 +139,7 @@ public sealed class Participant
     public string? Email { get; set; }
     public string? Phone { get; set; }
     public int? HoleTickets { get; set; }
+    public string? Notes { get; set; }
     public string? Source { get; set; }
     public DateTimeOffset? CreatedAt { get; set; }
 

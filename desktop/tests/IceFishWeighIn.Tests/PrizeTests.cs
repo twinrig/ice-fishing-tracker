@@ -1,50 +1,105 @@
 using System.Text.Json;
 using IceFishWeighIn.Core;
+using Xunit;
 
 namespace IceFishWeighIn.Tests;
 
 public class PrizeTests
 {
     [Fact]
-    public void ResizeDefaultsNewPlacesAndKeepsCustomText()
+    public void GroupsIncludeOverallYouthAndSpeciesWithoutAdult()
     {
-        var p = Prizes.Resize(null, 15);
-        Assert.Equal(15, p.Count);
-        Assert.All(p.Prizes!, x => Assert.Equal("Prize Winner", x));
-        p.Prizes![0] = "Rod & reel";
-        var down = Prizes.Resize(p, 3);
-        Assert.Equal(["Rod & reel", "Prize Winner", "Prize Winner"], down.Prizes);
-        var up = Prizes.Resize(down, 5);
-        Assert.Equal(["Rod & reel", "Prize Winner", "Prize Winner", "Prize Winner", "Prize Winner"], up.Prizes);
-        Assert.Equal(0, Prizes.Resize(up, 0).Count);
-        Assert.Equal(100, Prizes.Resize(up, 500).Count);
+        Assert.Equal(
+            ["Overall", "Teenage 13 to 17", "Kids 12 & Under", "Crappie", "Perch", "Bluegill"],
+            Prizes.Groups(["Teenage 13 to 17", "Kids 12 & Under"], ["Crappie", "Perch", "Bluegill"]));
+        Assert.Equal(["Overall"], Prizes.Groups([]));
+        Assert.DoesNotContain("Adult", Prizes.Groups(["Teenage 13 to 17", "Kids 12 & Under"], ["Crappie", "Perch"]));
     }
 
     [Fact]
-    public void PrizeAtOnlyForPlacesWithinCount()
+    public void DefaultsMatchApprovedTournamentPrizes()
     {
-        var p = Prizes.Norm(new PrizeSet { Count = 2, Prizes = ["Big rod", ""] });
-        Assert.Equal("Big rod", Prizes.At(p, 1));
-        Assert.Equal("Prize Winner", Prizes.At(p, 2));
-        Assert.Equal("", Prizes.At(p, 3));
-        Assert.Equal("", Prizes.At(null, 1));
+        var defaults = Prizes.Defaults(
+            ["Teenage 13 to 17", "Kids 12 & Under"],
+            ["Walleye", "Perch", "Pike", "Crappie", "Bluegill"]);
+
+        var overall = Prizes.For(defaults, "Overall");
+        Assert.Equal(20, overall.Count);
+        Assert.Equal("$5,000", Prizes.At(overall, 1));
+        Assert.Equal("Prize Winner", Prizes.At(overall, 2));
+        Assert.Equal("Prize Winner", Prizes.At(overall, 20));
+        Assert.Equal("", Prizes.At(overall, 21));
+
+        foreach (var youth in new[] { "Kids 12 & Under", "Teenage 13 to 17" })
+        {
+            var pz = Prizes.For(defaults, youth);
+            Assert.Equal(15, pz.Count);
+            Assert.Equal("$750", Prizes.At(pz, 1));
+            Assert.Equal("$400", Prizes.At(pz, 2));
+            Assert.Equal("$350", Prizes.At(pz, 3));
+            Assert.Equal("Prize Winner", Prizes.At(pz, 4));
+            Assert.Equal("Prize Winner", Prizes.At(pz, 15));
+            Assert.Equal("", Prizes.At(pz, 16));
+        }
+
+        foreach (var panfish in new[] { "Crappie", "Perch", "Bluegill" })
+        {
+            var pz = Prizes.For(defaults, panfish);
+            Assert.Equal(1, pz.Count);
+            Assert.Equal("Prize Winner", Prizes.At(pz, 1));
+            Assert.Equal("", Prizes.At(pz, 2));
+        }
+
+        Assert.Equal(0, Prizes.For(defaults, "Walleye").Count);
+        Assert.Equal(0, Prizes.For(defaults, "Pike").Count);
+        Assert.Equal(0, Prizes.For(defaults, "Adult").Count);
     }
 
     [Fact]
-    public void GroupsAreAdultPlusYouthDivisions()
+    public void ResizeKeepsCustomTextAndFillsNewPlacesWithDefault()
     {
-        Assert.Equal(["Adult", "Teenage 13 to 17", "Kids 12 & Under"], Prizes.Groups(["Teenage 13 to 17", "Kids 12 & Under"]));
-        Assert.Equal(["Adult"], Prizes.Groups(["Adult"]));
+        var start = new PrizeSet { Count = 2, Prizes = ["$5,000", "$2,000"] };
+        var grown = Prizes.Resize(start, 4);
+        Assert.Equal(4, grown.Count);
+        Assert.Equal(["$5,000", "$2,000", "Prize Winner", "Prize Winner"], grown.Prizes);
+
+        var shrunk = Prizes.Resize(grown, 1);
+        Assert.Equal(1, shrunk.Count);
+        Assert.Equal(["$5,000"], shrunk.Prizes);
+
+        Assert.Empty(Prizes.Resize(grown, 0).Prizes!);
     }
 
     [Fact]
-    public void OlderTournamentWithoutColumnLoadsAsNull()
+    public void AtReturnsPrizeUpToCountAndBlankAfter()
     {
-        var t = JsonSerializer.Deserialize<Tournament>("""{"id":"00000000-0000-0000-0000-000000000001","name":"T","year":2026,"age_groups":["Kids 12 & Under"]}""", Json.Options)!;
-        Assert.Null(t.AgeGroupPrizes);
-        var t2 = JsonSerializer.Deserialize<Tournament>("""{"id":"00000000-0000-0000-0000-000000000001","name":"T","year":2026,"age_group_prizes":{"Adult":{"count":2,"prizes":["A","B"]}}}""", Json.Options)!;
-        Assert.Equal(2, t2.AgeGroupPrizes!["Adult"].Count);
-        Assert.Equal("B", Prizes.At(Prizes.For(t2.AgeGroupPrizes, "Adult"), 2));
-        Assert.Equal(0, Prizes.For(t2.AgeGroupPrizes, "Kids 12 & Under").Count);
+        var set = Prizes.Norm(new PrizeSet { Count = 3, Prizes = ["$5,000", "", "Trophy"] });
+        Assert.Equal("", Prizes.At(set, 0));
+        Assert.Equal("$5,000", Prizes.At(set, 1));
+        Assert.Equal("Prize Winner", Prizes.At(set, 2)); // blank falls back to default
+        Assert.Equal("Trophy", Prizes.At(set, 3));
+        Assert.Equal("", Prizes.At(set, 4));
+    }
+
+    [Fact]
+    public void TournamentDeserializesAgeGroupPrizesSnakeCase()
+    {
+        var json = """
+        {
+          "id": "11111111-1111-1111-1111-111111111111",
+          "name": "Winter Classic", "year": 2027,
+          "age_group_prizes": {
+            "Overall": { "count": 2, "prizes": ["$5,000", "Prize Winner"] },
+            "Kids 12 & Under": { "count": 1, "prizes": ["$750"] },
+            "Crappie": { "count": 1, "prizes": ["Prize Winner"] }
+          }
+        }
+        """;
+        var t = JsonSerializer.Deserialize<Tournament>(json, Json.Options)!;
+        Assert.Equal("$5,000", Prizes.At(Prizes.For(t.AgeGroupPrizes, "Overall"), 1));
+        Assert.Equal("$750", Prizes.At(Prizes.For(t.AgeGroupPrizes, "Kids 12 & Under"), 1));
+        Assert.Equal("Prize Winner", Prizes.At(Prizes.For(t.AgeGroupPrizes, "Crappie"), 1));
+        Assert.Equal("", Prizes.At(Prizes.For(t.AgeGroupPrizes, "Crappie"), 2));
+        Assert.Equal("", Prizes.At(Prizes.For(t.AgeGroupPrizes, "Missing"), 1));
     }
 }

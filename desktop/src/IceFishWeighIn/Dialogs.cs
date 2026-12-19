@@ -99,6 +99,7 @@ public static class Dialogs
         var birth = Box(p?.BirthDate, "YYYY-MM-DD or MM/DD/YYYY", 200);
         var email = Box(p?.Email, "name@example.com");
         var phone = Box(p?.Phone, "Phone");
+        var notes = Box(p?.Notes, "Optional day-of notes", maxLen: 300);
         var h1 = new RadioButton { Content = "One hole ticket", GroupName = "holes", IsChecked = p?.HoleTickets == 1 };
         var h2 = new RadioButton { Content = "Two hole ticket", GroupName = "holes", IsChecked = p?.HoleTickets == 2 };
         var preview = Text("", 13);
@@ -132,6 +133,7 @@ public static class Dialogs
             {
                 Name = name.Text ?? "", AgeText = years.Text ?? "", BirthDate = b, Email = email.Text ?? "", Phone = phone.Text ?? "",
                 Holes = h1.IsChecked == true ? 1 : h2.IsChecked == true ? 2 : null,
+                Notes = notes.Text ?? "",
             });
             if (r.Error != null) { Say(msg, r.Error, false); return; }
             result = r; d.Close();
@@ -142,6 +144,7 @@ public static class Dialogs
         d.Body.Children.Add(Field("Email", email));
         d.Body.Children.Add(Field("Phone", phone));
         d.Body.Children.Add(Field("Hole tickets", Row(h1, h2)));
+        d.Body.Children.Add(Field("Notes (optional)", notes));
         if (p?.ParticipantCode != null) d.Body.Children.Add(Hint("Badge number " + p.ParticipantCode));
         d.Body.Children.Add(msg);
         d.Body.Children.Add(Row(Btn("Save", Save, "primary"), Btn("Cancel", () => d.Close())));

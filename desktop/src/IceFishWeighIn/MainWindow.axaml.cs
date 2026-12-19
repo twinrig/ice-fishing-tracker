@@ -64,6 +64,7 @@ public partial class MainWindow : Window
         FindButton.Click += (_, _) => FindAngler();
         AnglerInput.KeyDown += (_, e) => { if (e.Key == Key.Enter) FindAngler(); };
         AnglerResults.SelectionChanged += (_, _) => { if (AnglerResults.SelectedItem is ListBoxItem { Tag: Participant p }) SelectAngler(p); };
+        EditAnglerButton.Click += async (_, _) => await EditCurrentAngler();
         CancelAnglerButton.Click += (_, _) => ClearAngler(focus: true);
         WeightInput.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await Save(); };
         SaveButton.Click += async (_, _) => await Save();
@@ -334,13 +335,35 @@ public partial class MainWindow : Window
         _angler = p;
         AnglerResults.IsVisible = false;
         AnglerInput.Text = "";
-        AnglerName.Text = p.DisplayName;
-        AnglerInfo.Text = $"Badge {p.ParticipantCode ?? "pending"} • {(string.IsNullOrEmpty(p.AgeGroup) ? "Overall" : "Overall + " + p.AgeGroup)}";
+        UpdateAnglerHeader(p);
         PickSpecies(null);           // fresh species pick for every fish
         WeightInput.Text = "";
         WeighPanel.IsVisible = true;
         Say("");
         (SpeciesGrid.ItemsSource?.OfType<ToggleButton>().FirstOrDefault() as Control ?? WeightInput).Focus();
+    }
+
+    void UpdateAnglerHeader(Participant p)
+    {
+        AnglerName.Text = p.DisplayName;
+        var holes = Divisions.HolesText(p.HoleTickets);
+        AnglerInfo.Text = string.Join(" • ", new[]
+        {
+            $"Badge {p.ParticipantCode ?? "pending"}",
+            string.IsNullOrEmpty(p.AgeGroup) ? "Overall" : "Overall + " + p.AgeGroup,
+            holes,
+        }.Where(x => !string.IsNullOrEmpty(x)));
+    }
+
+    async Task EditCurrentAngler()
+    {
+        if (_angler is not { } cur) return;
+        var r = await Dialogs.Participant(this, _svc, cur);
+        if (r?.Participant is not { } updated) return;
+        _angler = updated;
+        UpdateAnglerHeader(updated);
+        RenderRecent();
+        Say($"Saved {updated.DisplayName}{(_svc.Online ? "" : " (will sync when back online)")}.");
     }
 
     void ClearAngler(bool focus)

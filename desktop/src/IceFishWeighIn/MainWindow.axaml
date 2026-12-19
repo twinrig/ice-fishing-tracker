@@ -58,7 +58,10 @@
           <Border x:Name="WeighPanel" IsVisible="False" BorderBrush="#cbd5e1" BorderThickness="1" CornerRadius="8" Padding="16">
             <StackPanel Spacing="10">
               <DockPanel>
-                <Button x:Name="CancelAnglerButton" DockPanel.Dock="Right" Content="Change angler" />
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                  <Button x:Name="EditAnglerButton" Content="Edit angler" />
+                  <Button x:Name="CancelAnglerButton" Content="Change angler" />
+                </StackPanel>
                 <StackPanel>
                   <TextBlock x:Name="AnglerName" FontSize="24" FontWeight="Bold" TextWrapping="Wrap" />
                   <TextBlock x:Name="AnglerInfo" Foreground="#475569" />

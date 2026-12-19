@@ -42,17 +42,17 @@ public sealed partial class WeighInService
             ["age_groups"] = new JsonArray(divs.Select(d => (JsonNode?)JsonValue.Create(d.Name)).ToArray()),
             ["age_group_ranges"] = new JsonObject(divs.Select(d => KeyValuePair.Create(d.Name, (JsonNode?)new JsonObject { ["min"] = d.Min, ["max"] = d.Max }))),
         };
+        var speciesNames = ParseSpecies(f.SpeciesText);
         // A new tournament with no prizes leaves the column at its default, so creating still works before the migration.
         if (f.Prizes != null && (tid != null || f.Prizes.Values.Any(p => Prizes.Norm(p).Count > 0)))
         {
-            var groups = Prizes.Groups(divs.Select(d => d.Name));
+            var groups = Prizes.Groups(divs.Select(d => d.Name), speciesNames);
             var po = new JsonObject();
             foreach (var g in groups)
                 if (f.Prizes.TryGetValue(g, out var ps) && Prizes.Norm(ps) is { Count: > 0 } n)
                     po[g] = new JsonObject { ["count"] = n.Count, ["prizes"] = new JsonArray(n.Prizes!.Select(x => (JsonNode?)JsonValue.Create(x.Trim().Length == 0 ? Prizes.Default : x.Trim())).ToArray()) };
             row["age_group_prizes"] = po;
         }
-        var speciesNames = ParseSpecies(f.SpeciesText);
         Guid id;
         if (tid is not Guid existingId)
         {
@@ -182,7 +182,7 @@ public sealed partial class WeighInService
             var sections = b!["groups"] is JsonArray g ? g.Select(x => (x!["name"]?.ToString() ?? "", x["rows"]!.AsArray())) : [("", b["rows"]!.AsArray())];
             foreach (var (name, rs) in sections)
             {
-                var pz = b["key"]?.ToString() == "youth" ? Prizes.For(Data.Tournament?.AgeGroupPrizes, name) : null;
+                var pz = Prizes.For(Data.Tournament?.AgeGroupPrizes, string.IsNullOrEmpty(name) ? b["title"]?.ToString() : name);
                 foreach (var r in rs)
                     rows.Add([b["title"]?.ToString(), name, r!["rank"]?.ToString(), r["name"]?.ToString(), r["species"]?.ToString(),
                         decimal.Parse(r["lbs"]!.ToString(), System.Globalization.CultureInfo.InvariantCulture).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture),
@@ -219,8 +219,7 @@ public sealed partial class WeighInService
                 new JsonObject { ["key"] = "overall", ["title"] = "Overall", ["rows"] = Best(null, null) },
                 new JsonObject { ["key"] = "youth", ["title"] = "Youth Divisions", ["rows"] = new JsonArray(),
                     ["groups"] = new JsonArray(
-                        ((Data.Tournament?.AgeGroups ?? []).Any(g => g.Equals(Prizes.Adult, StringComparison.OrdinalIgnoreCase)) ? [] : new List<JsonNode?> { new JsonObject { ["name"] = Prizes.Adult, ["rows"] = Best(null, null, true) } })
-                        .Concat((Data.Tournament?.AgeGroups ?? []).Select(g => (JsonNode?)new JsonObject { ["name"] = g, ["rows"] = Best(null, g) })).ToArray()) },
+                        (Data.Tournament?.AgeGroups ?? []).Select(g => (JsonNode?)new JsonObject { ["name"] = g, ["rows"] = Best(null, g) }).ToArray()) },
                 new JsonObject { ["key"] = "species", ["title"] = "Species", ["rows"] = new JsonArray(),
                     ["groups"] = new JsonArray(Data.Species.Select(s => (JsonNode)new JsonObject { ["name"] = s.Name, ["rows"] = Best(s.Id, null) }).ToArray()) }),
         };

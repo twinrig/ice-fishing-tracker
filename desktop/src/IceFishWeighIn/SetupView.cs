@@ -54,6 +54,7 @@ sealed class SetupView : UserControl
         _importPreview = Card(Col(8, _importSummary, Field("These rows are", _source),
             new ScrollViewer { MaxHeight = 320, Content = _importRows }, Row(_importGo, Btn("Cancel", CancelImport))));
         _importPreview.IsVisible = false;
+        _species.LostFocus += (_, _) => RenderPrizes();
 
         var tournament = Col(10,
             _title,
@@ -65,8 +66,8 @@ sealed class SetupView : UserControl
             _divRows,
             Wrap(Btn("+ Add division", () => { AddDiv(new DivisionRow()); CheckDivs(); })),
             _divWarn,
-            Text("Prizes by age group", 13, true),
-            Hint("Each age group (Adult and each youth division) can have its own number of prizes. Set the prize count, then edit the prize for each place (new places start as \"Prize Winner\"). Places 1 to the prize count show their prize on that age group's Leaderboard and on the Big Screen."),
+            Text("Leaderboard prizes", 13, true),
+            Hint("Set the prize count and labels for Overall, each youth division, and each species (new places start as \"Prize Winner\"; 0 = no prizes). Places 1 to the prize count show on the Leaderboard, Big Screen, and CSV export."),
             _prizeRows, _prizeWarn,
             Wrap(Btn("Save tournament", SaveTournament, "primary"), Btn("New tournament", NewTournament)),
             _setupMsg);
@@ -114,9 +115,9 @@ sealed class SetupView : UserControl
         _title.Text = "Tournament Setup – " + t.Name;
         _name.Text = t.Name; _year.Text = t.Year.ToString(); _date.Text = t.EventDate ?? "";
         SelectTag(_status, t.Status ?? "setup"); _public.IsChecked = t.PublicVisible;
+        _species.Text = string.Join(", ", _svc.Data.Species.Select(s => s.Name));
         SetDivs(Divisions.Of(t, suggest: true));
         _prizesSupported = t.AgeGroupPrizes != null; LoadPrizes(t.AgeGroupPrizes);
-        _species.Text = string.Join(", ", _svc.Data.Species.Select(s => s.Name));
         _speed.Text = (t.ScreenScrollSpeed ?? 40).ToString(); _pause.Text = (t.ScreenPauseSeconds ?? 5).ToString(); _hdr.Text = t.HeaderImageUrl ?? "";
         _links.Text = $"Public leaderboard: {_svc.PublicLeaderboardUrl}\nBig screen (TV, no sign-in): {_svc.BigScreenUrl}";
         _linkButtons.Children.Clear();
@@ -136,9 +137,10 @@ sealed class SetupView : UserControl
         _title.Text = "New tournament";
         _name.Text = ""; _year.Text = DateTime.Now.Year.ToString(); _date.Text = "";
         SelectTag(_status, "setup"); _public.IsChecked = true;
-        SetDivs(Divisions.Defaults.Select(d => new DivisionRow { Name = d.Name, Min = d.Min, Max = d.Max }).ToList());
-        _prizesSupported = true; LoadPrizes(null);
         _species.Text = "Walleye, Perch, Pike, Crappie";
+        SetDivs(Divisions.Defaults.Select(d => new DivisionRow { Name = d.Name, Min = d.Min, Max = d.Max }).ToList());
+        _prizesSupported = true;
+        LoadPrizes(Prizes.Defaults(Divisions.Defaults.Select(d => d.Name), WeighInService.ParseSpecies(_species.Text)));
         _setupMsg.Text = "";
         _screenCard.IsVisible = _importCard.IsVisible = _exportCard.IsVisible = _danger.IsVisible = false;
     }
@@ -199,7 +201,7 @@ sealed class SetupView : UserControl
             _prizeDraft[g] = new PrizeSet { Count = int.TryParse((count.Text ?? "").Trim(), out var n) ? n : 0, Prizes = texts.Select(t => t.Text ?? "").ToList() };
     }
 
-    List<string> PrizeGroups() => Prizes.Groups(ReadDivs(out _).Select(d => d.Name));
+    List<string> PrizeGroups() => Prizes.Groups(ReadDivs(out _).Select(d => d.Name), WeighInService.ParseSpecies(_species.Text ?? ""));
 
     void RenderPrizes()
     {

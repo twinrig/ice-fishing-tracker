@@ -92,7 +92,7 @@ sealed class ParticipantsView : UserControl
             "nomatch" => Text($"⚠ No youth division matches age {p.Age}", 12, true, Bad),
             _ => Text("Overall + " + p.AgeGroup + ((t.AgeGroups ?? []).Contains(p.AgeGroup!) ? "" : "  (not in this tournament's youth divisions)"), 12),
         };
-        var info = string.Join(" • ", new[] { p.Age != null ? "Age " + p.Age : null, Divisions.HolesText(p.HoleTickets), p.Email, p.Phone }.Where(x => !string.IsNullOrEmpty(x)));
+        var info = string.Join(" • ", new[] { p.Age != null ? "Age " + p.Age : null, Divisions.HolesText(p.HoleTickets), p.Email, p.Phone, !string.IsNullOrWhiteSpace(p.Notes) ? "Note: " + p.Notes : null }.Where(x => !string.IsNullOrEmpty(x)));
         var flags = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         if (p.Pending) flags.Children.Add(Chip("not synced", "#fef3c7"));
         if (p.Failed) flags.Children.Add(Chip("sync failed", "#fee2e2", "#991b1b"));
