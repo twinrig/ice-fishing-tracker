@@ -97,7 +97,7 @@ sealed class RaffleView : UserControl
         if (!IsVisible) return;
         if (!_svc.AdminMode) { _list.Children.Clear(); _counts.Text = "Switch to Admin mode to manage raffle winners."; _shown = null; return; }
         var all = _svc.RaffleWinners ?? _svc.Data.RaffleWinners;
-        _counts.Text = $"{all.Count} winner{(all.Count == 1 ? "" : "s")}";
+        _counts.Text = $"{all.Count} winner{(all.Count == 1 ? "" : "s")}" + (_svc.RaffleSalesText() is { Length: > 0 } rs ? " • Raffle sales: " + rs : "") + " • " + RafflePricing.Note;
         if (_shown != null && _shown.SequenceEqual(all)) return;
         _shown = [.. all];
         _list.Children.Clear();

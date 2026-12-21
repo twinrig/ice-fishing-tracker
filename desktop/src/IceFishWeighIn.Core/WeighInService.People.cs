@@ -118,6 +118,7 @@ public sealed partial class WeighInService
         var parts = new List<string> { $"{ps.Count} registered" };
         if (adults > 0) parts.Add($"{adults} adult{(adults == 1 ? "" : "s")} (Overall only)");
         if (h1 + h2 > 0) parts.Add($"{h1} one-hole / {h2} two-hole");
+        if (RaffleSalesText() is { Length: > 0 } rs) parts.Add(rs);
         if (noDiv > 0) parts.Add($"{noDiv} need an age");
         if (noContact > 0) parts.Add($"{noContact} missing email/phone");
         return string.Join(" • ", parts);

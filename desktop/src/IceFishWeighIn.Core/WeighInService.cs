@@ -187,6 +187,7 @@ public sealed partial class WeighInService
             LastError = null;
             SetOnline(true);
             _ = EnsureCodePoolAsync();
+            _ = LoadRaffleSalesAsync();
         }
         catch (OfflineException) { SetOnline(false); }
         catch (ApiException e) { LastError = e.Message; if (e.IsAuth) await SignOutAsync(); }

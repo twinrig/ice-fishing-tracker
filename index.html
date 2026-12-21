@@ -553,6 +553,7 @@
     </div>
 
     <div class="bg-white rounded-xl shadow p-6">
+      <div id="rfSales" class="text-sm text-slate-700 mb-3"></div>
       <div class="flex justify-between items-center mb-3">
         <h3 class="font-semibold">Winners List</h3>
         <span id="rfCount" class="text-sm text-slate-500"></span>
@@ -779,17 +780,17 @@
   <form class="bg-white rounded-xl p-6 w-full max-w-md" role="dialog" aria-modal="true" aria-labelledby="rfModalTitle" onsubmit="submitRafflePurchase(); return false;">
     <h3 id="rfModalTitle" class="text-lg font-semibold mb-1">Purchase Raffle Tickets</h3>
     <div id="rfModalInfo" class="text-sm text-slate-600 mb-3"></div>
-    <label class="block text-sm font-medium mb-2" for="rfQty">How many raffle tickets?</label>
+    <label class="block text-sm font-medium mb-1" for="rfQty">How many raffle tickets?</label>
+    <p class="text-xs text-slate-600 mb-2">1 for $20 &middot; 3 for $40 &middot; 10 for $100</p>
     <div class="flex flex-wrap gap-2 mb-3">
-      <button type="button" onclick="setRaffleQty(1)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">1</button>
-      <button type="button" onclick="setRaffleQty(2)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">2</button>
-      <button type="button" onclick="setRaffleQty(5)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">5</button>
-      <button type="button" onclick="setRaffleQty(10)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">10</button>
+      <button type="button" onclick="setRaffleQty(1)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">1 &mdash; $20</button>
+      <button type="button" onclick="setRaffleQty(3)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">3 &mdash; $40</button>
+      <button type="button" onclick="setRaffleQty(10)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">10 &mdash; $100</button>
       <input id="rfQty" type="number" min="1" max="500" step="1" value="1" oninput="updateRaffleSummary()" class="w-24 border rounded-lg px-3 py-1.5 text-center font-semibold">
     </div>
     <div id="rfModalSummary" class="text-sm bg-blue-50 text-blue-900 rounded-lg p-2.5 mb-4"></div>
     <div class="flex gap-2">
-      <button id="rfBuyBtn" type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-semibold">Purchase &amp; Print</button>
+      <button id="rfBuyBtn" type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-semibold">Buy &amp; Print</button>
       <button type="button" onclick="closeRaffleModal()" class="px-4 py-2 border rounded-lg">Cancel</button>
     </div>
     <div id="rfModalMsg" class="mt-2 text-sm"></div>
@@ -809,7 +810,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261221a"></script>
-<script src="app.js?v=20261221a"></script>
+<script src="config.js?v=20261221b"></script>
+<script src="app.js?v=20261221b"></script>
 </body>
 </html>

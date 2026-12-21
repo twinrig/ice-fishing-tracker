@@ -31,7 +31,7 @@ const LS = {
 const S = {
   session: null, user: null, roles: [], role: 'public',
   tournaments: [], tid: null, t: null,
-  species: [], configs: [], participants: [], catches: [], raffleWinners: [],
+  species: [], configs: [], participants: [], catches: [], raffleWinners: [], raffleSales: null,
   online: navigator.onLine, channel: null, rtDown: false,
   currentParticipant: null, tab: null,
   board: { data: null, version: null, tid: null, timer: null, at: null },
@@ -486,6 +486,7 @@ async function loadTournamentData() {
         sb.from('raffle_winners').select('*').eq('tournament_id', tid).order('created_at', { ascending: false }).order('id', { ascending: false })
       ]);
       parts = pAll; catches = cAll; raffleWinners = rwRes.error ? [] : (rwRes.data || []);
+      await loadRaffleSales(tid);
     }
     if (tid !== S.tid) return;
     Object.assign(S, { t: t.data, species: sp.data, configs: cf.data, participants: parts, catches, raffleWinners });
@@ -1282,7 +1283,7 @@ function renderParticipants() {
   const raffleTotal = S.participants.reduce((sum, p) => sum + (Number(p.raffle_tickets) || 0), 0);
   $('partCount').innerHTML = `${S.participants.length} registered` + (adults ? ` • ${adults} adult${adults === 1 ? '' : 's'} (Overall only)` : '')
     + (holes(1) || holes(2) ? ` • ${holes(1)} one-hole / ${holes(2)} two-hole` : '')
-    + (raffleTotal ? ` • ${raffleTotal} raffle ticket${raffleTotal === 1 ? '' : 's'}` : '')
+    + (raffleSalesText() ? ` • ${raffleSalesText()}` : '')
     + (noDiv ? ` • <button class="text-red-700 underline" onclick="$('partFilter').value='!';renderParticipants()">${noDiv} need an age</button>` : '')
     + (noContact ? ` • <span class="text-amber-700">${noContact} missing email/phone</span>` : '');
   el.innerHTML = list.slice(0, 300).map(p => `
@@ -1405,6 +1406,40 @@ function anglerCardPageCss(on) {
   pg.textContent = '@page { size: 62mm 29mm; margin: 0; } ' + hide;
 }
 
+// Raffle pricing (same formula as private.raffle_price_dollars and desktop RafflePricing):
+// 1 for $20, 3 for $40, 10 for $100; bundles are applied within one purchase, and a custom quantity
+// never costs more than a larger bundle (e.g. 2 = $40, 4 = $60, 7..9 = $100).
+const RAFFLE_PRICE_NOTE = '1 for $20 · 3 for $40 · 10 for $100';
+function rafflePriceDollars(q) {
+  q = Math.floor(Number(q));
+  if (!(q >= 1)) return 0;
+  const tens = Math.floor(q / 10), rem = q % 10;
+  return tens * 100 + Math.min(100, Math.floor(rem / 3) * 40 + (rem % 3) * 20);
+}
+function raffleDollarsText(d) { return '$' + Number(d || 0).toLocaleString('en-US'); }
+// Total raffle sales for the tournament (staff only; raffle_purchases is not readable by the public).
+async function loadRaffleSales(tid = S.tid) {
+  if (!tid || !canReadData()) { S.raffleSales = null; return; }
+  try {
+    const rows = [];
+    for (let from = 0; ; from += 1000) { // raffle_purchases has purchased_at, not created_at
+      const { data, error } = await sb.from('raffle_purchases').select('quantity, amount_dollars').eq('tournament_id', tid).order('purchased_at').range(from, from + 999);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
+    if (tid !== S.tid) return;
+    S.raffleSales = { tickets: rows.reduce((n, r) => n + (Number(r.quantity) || 0), 0),
+      dollars: rows.reduce((n, r) => n + (r.amount_dollars != null ? Number(r.amount_dollars) : rafflePriceDollars(r.quantity)), 0) };
+  } catch (e) { /* keep the last known totals */ }
+}
+function raffleSalesText() {
+  const tickets = S.participants.reduce((sum, p) => sum + (Number(p.raffle_tickets) || 0), 0);
+  if (!tickets && !S.raffleSales?.tickets) return '';
+  const n = S.raffleSales ? S.raffleSales.tickets : tickets;
+  return n + ' raffle ticket' + (n === 1 ? '' : 's') + ' sold' + (S.raffleSales ? ' · ' + raffleDollarsText(S.raffleSales.dollars) : '');
+}
+
 // ---- Raffle ticket purchase modal (Participants tab)
 function openRaffleModal(id) {
   const p = S.participants.find(x => x.id === id);
@@ -1427,10 +1462,13 @@ function updateRaffleSummary() {
   const q = parseInt($('rfQty').value, 10);
   const cur = Number(p?.raffle_tickets) || 0;
   if (Number.isInteger(q) && q >= 1 && q <= 500) {
-    $('rfModalSummary').textContent = `Prints ${q} raffle ticket${q === 1 ? '' : 's'} + 1 updated angler ticket (new total: ${cur + q} Raffle).`;
+    const price = rafflePriceDollars(q);
+    $('rfModalSummary').textContent = `${q} raffle ticket${q === 1 ? '' : 's'} = ${raffleDollarsText(price)}. Prints ${q} raffle ticket${q === 1 ? '' : 's'} + 1 updated angler ticket (new total: ${cur + q} Raffle).`;
+    $('rfBuyBtn').textContent = `Buy & Print ${q} Ticket${q === 1 ? '' : 's'} (${raffleDollarsText(price)})`;
     $('rfBuyBtn').disabled = false;
   } else {
     $('rfModalSummary').textContent = 'Enter a whole number between 1 and 500.';
+    $('rfBuyBtn').textContent = 'Buy & Print';
     $('rfBuyBtn').disabled = true;
   }
 }
@@ -1451,6 +1489,7 @@ async function submitRafflePurchase() {
   renderParticipants();
   closeRaffleModal();
   printRafflePurchase(p, q, purchasedAt);
+  loadRaffleSales().then(() => { if (S.tab === 'participants') renderParticipants(); });
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('raffleModal')?.classList.contains('hidden')) closeRaffleModal(); });
 // Weigh ticket: default is 62×85 mm DK-22205 continuous (see @page in printWeighTicketBrowser).
@@ -2699,6 +2738,7 @@ function renderRaffleAdmin() {
   if (!hasRole('admin')) { el.innerHTML = '<p class="text-slate-500">Admin mode required.</p>'; return; }
   const list = (S.raffleWinners || []).slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
   $('rfCount').textContent = `${list.length} winner${list.length === 1 ? '' : 's'}`;
+  if ($('rfSales')) $('rfSales').textContent = 'Raffle sales: ' + (raffleSalesText() || 'no raffle tickets sold yet') + ' • ' + RAFFLE_PRICE_NOTE;
   el.innerHTML = list.map(w => `
     <div class="border rounded-lg p-3 flex flex-wrap gap-2 items-center" data-rw="${w.id}">
       <input class="rw-name flex-1 min-w-[10rem] border rounded px-2.5 py-1.5 text-sm" value="${esc(w.winner_name)}" maxlength="120" aria-label="Winner name">

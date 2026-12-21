@@ -125,4 +125,30 @@ public class RaffleTests
         Assert.NotNull(p);
         Assert.Equal(7, p!.RaffleTickets);
     }
+
+    [Theory]
+    [InlineData(1, 20)]
+    [InlineData(2, 40)]
+    [InlineData(3, 40)]
+    [InlineData(4, 60)]
+    [InlineData(6, 80)]
+    [InlineData(7, 100)]
+    [InlineData(10, 100)]
+    [InlineData(11, 120)]
+    [InlineData(13, 140)]
+    [InlineData(20, 200)]
+    [InlineData(5, 80)]
+    [InlineData(9, 100)]
+    [InlineData(23, 240)]
+    public void RafflePricing_BundleMath(int q, int dollars) => Assert.Equal(dollars, RafflePricing.PriceDollars(q));
+
+    [Fact]
+    public void RafflePricing_NeverCostsMoreThanALargerBundle_AndFormatsDollars()
+    {
+        for (int q = 1; q <= 500; q++)
+            for (int bigger = q + 1; bigger <= 500; bigger++)
+                Assert.True(RafflePricing.PriceDollars(q) <= RafflePricing.PriceDollars(bigger), $"{q} costs more than {bigger}");
+        Assert.Equal(0, RafflePricing.PriceDollars(0));
+        Assert.Equal("$1,200", RafflePricing.Dollars(1200));
+    }
 }

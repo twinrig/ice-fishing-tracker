@@ -96,6 +96,7 @@ public static class Dialogs
         var current = Text($"Badge: {p.ParticipantCode ?? "pending"}  •  Current raffle tickets: {p.RaffleTickets}", 13, fg: Muted);
         var qtyBox = Box("1", "Quantity (1–500)", 110);
         var summary = Text("", 13);
+        var go = Btn("Buy & Print", () => { }, "primary");
         var msg = Msg();
 
         int ParseQty() => int.TryParse((qtyBox.Text ?? "").Trim(), out var q) ? q : 0;
@@ -103,15 +104,20 @@ public static class Dialogs
         {
             int q = ParseQty();
             if (q >= 1 && q <= 500)
-                summary.Text = $"Will print {q} raffle ticket{(q == 1 ? "" : "s")} + 1 updated angler ticket (new total: {p.RaffleTickets + q} Raffle).";
+            {
+                int price = RafflePricing.PriceDollars(q);
+                summary.Text = $"{q} raffle ticket{(q == 1 ? "" : "s")} = {RafflePricing.Dollars(price)}. Will print {q} raffle ticket{(q == 1 ? "" : "s")} + 1 updated angler ticket (new total: {p.RaffleTickets + q} Raffle).";
+                go.Content = $"Buy & Print {q} Ticket{(q == 1 ? "" : "s")} ({RafflePricing.Dollars(price)})";
+            }
             else
+            {
                 summary.Text = "Enter a whole number between 1 and 500.";
+                go.Content = "Buy & Print";
+            }
         }
         qtyBox.TextChanged += (_, _) => UpdateSummary();
+        Button Quick(int n) => Btn($"{n} ({RafflePricing.Dollars(RafflePricing.PriceDollars(n))})", () => { qtyBox.Text = n.ToString(); qtyBox.Focus(); });
         UpdateSummary();
-
-        Button Quick(int n) => Btn($"+{n}", () => { qtyBox.Text = n.ToString(); qtyBox.Focus(); });
-        var go = Btn("Purchase & Print", () => { }, "primary");
         async Task Submit()
         {
             int q = ParseQty();
@@ -126,7 +132,8 @@ public static class Dialogs
                 current.Text = $"Badge: {p.ParticipantCode}  •  Current raffle tickets: {res.TotalTickets}";
                 Say(msg, $"Saved! Printing {q} raffle ticket{(q == 1 ? "" : "s")} + 1 updated angler ticket…");
                 await svc.PrintRafflePurchaseAsync(p, q, res.PurchasedAt);
-                Say(msg, $"Printed {q} raffle ticket{(q == 1 ? "" : "s")} + updated angler ticket ({res.TotalTickets} Raffle).");
+                Say(msg, $"Sold {q} raffle ticket{(q == 1 ? "" : "s")} for {RafflePricing.Dollars(res.AmountDollars ?? RafflePricing.PriceDollars(q))}. Printed {q} raffle ticket{(q == 1 ? "" : "s")} + updated angler ticket ({res.TotalTickets} Raffle).");
+                _ = svc.LoadRaffleSalesAsync();
                 UpdateSummary();
             }
             catch (PrintException e)
@@ -154,7 +161,8 @@ public static class Dialogs
         }
 
         d.Body.Children.Add(current);
-        d.Body.Children.Add(Wrap(Quick(1), Quick(2), Quick(5), Quick(10), qtyBox));
+        d.Body.Children.Add(Hint(RafflePricing.Note));
+        d.Body.Children.Add(Wrap(Quick(1), Quick(3), Quick(10), qtyBox));
         d.Body.Children.Add(summary);
         d.Body.Children.Add(Row(go, Btn("Close", () => d.Close())));
         d.Body.Children.Add(msg);
