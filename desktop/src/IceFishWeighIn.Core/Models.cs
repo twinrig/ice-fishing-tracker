@@ -139,6 +139,7 @@ public sealed class Participant
     public string? Email { get; set; }
     public string? Phone { get; set; }
     public int? HoleTickets { get; set; }
+    public int RaffleTickets { get; set; }
     public string? Notes { get; set; }
     public string? Source { get; set; }
     public DateTimeOffset? CreatedAt { get; set; }
@@ -155,6 +156,17 @@ public sealed class CatchHistory
     public string? Action { get; set; }
     public string? ChangedByEmail { get; set; }
     public JsonObject? Changes { get; set; }
+}
+
+public sealed class RaffleWinner
+{
+    public Guid Id { get; set; }
+    public Guid TournamentId { get; set; }
+    public string WinnerName { get; set; } = "";
+    public string PrizeName { get; set; } = "";
+    public Guid? ParticipantId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
 }
 
 public sealed class Issue

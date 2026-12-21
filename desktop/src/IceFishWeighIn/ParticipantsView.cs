@@ -96,13 +96,16 @@ sealed class ParticipantsView : UserControl
         var flags = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         if (p.Pending) flags.Children.Add(Chip("not synced", "#fef3c7"));
         if (p.Failed) flags.Children.Add(Chip("sync failed", "#fee2e2", "#991b1b"));
+        if (p.RaffleTickets > 0) flags.Children.Add(Chip($"{p.RaffleTickets} raffle", "#dbeafe", "#1e40af"));
         if (string.IsNullOrEmpty(p.Email) || string.IsNullOrEmpty(p.Phone)) flags.Children.Add(Chip("missing email/phone", "#fef3c7"));
+        var raffle = Btn("Raffle", async () => { if (await Dialogs.PurchaseRaffle(_owner(), _svc, p)) Render(); });
+        raffle.IsEnabled = p.ParticipantCode != null;
         var print = Btn("Print Card", async () => await Dialogs.Badge(_owner(), _svc, p));
         print.IsEnabled = p.ParticipantCode != null;
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 6) };
         var left = Col(1, Row(Text(p.DisplayName, 15, true, wrap: false), Text(p.ParticipantCode ?? "number pending", 12, fg: Muted, wrap: false), flags), div, Hint(info));
         grid.Children.Add(left);
-        var buttons = Row(Btn("Edit", () => Edit(p)), print);
+        var buttons = Row(Btn("Edit", () => Edit(p)), raffle, print);
         Grid.SetColumn(buttons, 1);
         grid.Children.Add(buttons);
         return new Border { BorderBrush = Line, BorderThickness = new Thickness(0, 0, 0, 1), Child = grid };

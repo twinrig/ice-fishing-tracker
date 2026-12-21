@@ -20,13 +20,14 @@ public sealed record BadgeData
         if (!string.IsNullOrEmpty(p.AgeGroup)) bits.Add(p.AgeGroup!);
         if (p.Age != null) bits.Add("Age " + p.Age);
         if (p.HoleTickets is 1 or 2) bits.Add(Divisions.HolesText(p.HoleTickets));
-        return new() { TournamentName = t?.Name ?? "Tournament", Name = p.DisplayName, Details = string.Join(" • ", bits), Code = p.ParticipantCode ?? "", GroupLine = GroupText(p, t) };
+        return new() { TournamentName = t?.Name ?? "Tournament", Name = p.DisplayName, Details = string.Join(" • ", bits), Code = p.ParticipantCode ?? "", GroupLine = GroupText(p, t), RaffleTickets = Math.Max(0, p.RaffleTickets) };
     }
 
     /// <summary>Age group / division line under the name: the youth division (e.g. "Kids 12 & Under"), or
     /// "Adult" when the angler is in Overall only, plus the hole count ("1 Hole" / "2 Holes"), joined with " · ".
     /// Missing parts are left out with no stray separator.</summary>
     public string GroupLine { get; init; } = "";
+    public int RaffleTickets { get; init; }
 
     public static string GroupText(Participant p, Tournament? t)
     {
@@ -35,12 +36,29 @@ public sealed record BadgeData
         else if (Divisions.State(p, t) == "overall") bits.Add("Adult");
         if (p.HoleTickets == 1) bits.Add("1 Hole");
         else if (p.HoleTickets == 2) bits.Add("2 Holes");
+        if (p.RaffleTickets > 0) bits.Add($"{p.RaffleTickets} Raffle");
         return string.Join(" · ", bits.Where(b => b.Length > 0));
     }
 
     /// <summary>The angler number as printed under the barcode: the full badge code as stored
     /// (e.g. "2026_00042"), the same value the barcode carries.</summary>
     public string NumberText => Code.Trim().Length > 0 ? Code.Trim() : "pending";
+}
+
+
+/// <summary>What goes on a single physical raffle ticket (62 × 29 mm landscape, 1 label per purchased ticket):
+/// a monochrome raffle ticket icon, the angler's name, Code 128 barcode of the angler ID, badge code, and purchase timestamp.</summary>
+public sealed record RaffleTicketData
+{
+    public string Name { get; init; } = "";
+    public string Code { get; init; } = "";
+    public DateTimeOffset PurchasedAt { get; init; } = DateTimeOffset.UtcNow;
+
+    public static RaffleTicketData From(Participant p, DateTimeOffset purchasedAt) =>
+        new() { Name = p.DisplayName, Code = p.ParticipantCode ?? "", PurchasedAt = purchasedAt };
+
+    public string NumberText => Code.Trim().Length > 0 ? Code.Trim() : "pending";
+    public string TimestampText => CentralTime.Format(PurchasedAt);
 }
 
 /// <summary>Angler ticket, 62 mm wide × 29 mm tall (landscape) at 300 dpi, black on white, top to bottom:
@@ -229,6 +247,198 @@ public static class BadgeRenderer
     public static byte[] RenderPng(BadgeData d)
     {
         using var bmp = RenderLabel(d);
+        using var img = SKImage.FromBitmap(bmp);
+        using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    /// <summary>Draws a crisp monochrome black-and-white stubbed raffle ticket icon (notched ends,
+    /// dashed stub perforation, and 5-point star) suitable for 300 dpi thermal printing.</summary>
+    public static void DrawRaffleIcon(SKCanvas c, float x, float y, float w, float h, SKPaint black)
+    {
+        float r = MathF.Min(w, h) * 0.14f;
+        float notchR = h * 0.21f;
+        float midY = y + h / 2f;
+
+        using var outline = new SKPath();
+        // Top edge
+        outline.MoveTo(x + r, y);
+        outline.LineTo(x + w - r, y);
+        outline.QuadTo(x + w, y, x + w, y + r);
+        // Right edge down to notch
+        outline.LineTo(x + w, midY - notchR);
+        // Right semicircular inward notch
+        outline.ArcTo(new SKRect(x + w - notchR, midY - notchR, x + w + notchR, midY + notchR), -90, -180, false);
+        outline.LineTo(x + w, y + h - r);
+        outline.QuadTo(x + w, y + h, x + w - r, y + h);
+        // Bottom edge
+        outline.LineTo(x + r, y + h);
+        outline.QuadTo(x, y + h, x, y + h - r);
+        // Left edge up to notch
+        outline.LineTo(x, midY + notchR);
+        // Left semicircular inward notch
+        outline.ArcTo(new SKRect(x - notchR, midY - notchR, x + notchR, midY + notchR), 90, -180, false);
+        outline.LineTo(x, y + r);
+        outline.QuadTo(x, y, x + r, y);
+        outline.Close();
+
+        float strokeW = MathF.Max(2.5f, h * 0.085f);
+        using var stroke = new SKPaint { Color = SKColors.Black, IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = strokeW, StrokeJoin = SKStrokeJoin.Round };
+        c.DrawPath(outline, stroke);
+
+        // Perforated stub divider line on the right third
+        float perfX = x + w * 0.68f;
+        using var dash = new SKPaint
+        {
+            Color = SKColors.Black, IsAntialias = true, Style = SKPaintStyle.Stroke,
+            StrokeWidth = MathF.Max(2f, strokeW * 0.75f),
+            PathEffect = SKPathEffect.CreateDash([MathF.Max(3f, h * 0.11f), MathF.Max(2.5f, h * 0.09f)], 0),
+        };
+        c.DrawLine(perfX, y + strokeW * 1.2f, perfX, y + h - strokeW * 1.2f, dash);
+
+        // 5-point solid black star centered in the main ticket body (left of perforation)
+        float starCx = x + (perfX - x) * 0.54f;
+        float starCy = midY;
+        float outerR = MathF.Min((perfX - x) * 0.30f, h * 0.31f);
+        float innerR = outerR * 0.44f;
+        using var star = new SKPath();
+        for (int i = 0; i < 10; i++)
+        {
+            double ang = -Math.PI / 2 + i * Math.PI / 5;
+            float rad = i % 2 == 0 ? outerR : innerR;
+            float px = starCx + (float)(Math.Cos(ang) * rad);
+            float py = starCy + (float)(Math.Sin(ang) * rad);
+            if (i == 0) star.MoveTo(px, py); else star.LineTo(px, py);
+        }
+        star.Close();
+        using var fill = new SKPaint { Color = SKColors.Black, IsAntialias = true, Style = SKPaintStyle.Fill };
+        c.DrawPath(star, fill);
+    }
+
+    /// <summary>Raffle ticket printable-area image, 696 × 271 (300 dpi):
+    /// top row = crisp monochrome raffle ticket icon + angler name, middle = Code 128 barcode,
+    /// bottom row = badge number + purchase timestamp.</summary>
+    public static SKBitmap RenderRaffleTicket(RaffleTicketData d)
+    {
+        var bmp = new SKBitmap(Width, Height, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var c = new SKCanvas(bmp);
+        c.Clear(SKColors.White);
+        const float pad = 10;
+        float maxW = Width - 2 * pad, cx = Width / 2f;
+
+        using var black = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill };
+        SKPaint Make(bool bold, double pt, SKTextAlign align = SKTextAlign.Center) => new()
+        {
+            Color = SKColors.Black, IsAntialias = true, Typeface = TicketRenderer.Face(bold, false),
+            TextSize = (float)(pt * 300 / 72), TextAlign = align,
+        };
+        static void FitTo(SKPaint p, string s, float limit)
+        {
+            var w = p.MeasureText(s);
+            if (w > limit && w > 0)
+            {
+                float need = limit / w;
+                if (need >= 0.78f) p.TextScaleX = need;
+                else { p.TextScaleX = 0.78f; p.TextSize *= need / 0.78f; }
+            }
+        }
+
+        var name = (d.Name ?? "").Trim();
+        var number = d.NumberText;
+        var stamp = (d.TimestampText ?? "").Trim();
+
+        // Top header: monochrome raffle ticket icon (68×44 dots) + angler name
+        const float iconW = 68f, iconH = 44f, iconGap = 14f;
+        using var namePaint = Make(true, 14, SKTextAlign.Left);
+        FitTo(namePaint, name, maxW - iconW - iconGap);
+        using var numPaint = Make(true, 8.5, SKTextAlign.Center);
+        using var stampPaint = Make(false, 8, SKTextAlign.Center);
+
+        var footerText = stamp.Length > 0 ? $"{number}  •  {stamp}" : number;
+        FitTo(numPaint, number, maxW * 0.48f);
+        FitTo(stampPaint, stamp, maxW * 0.56f);
+
+        BitMatrix? bc = null;
+        int module = 0;
+        if (d.Code.Trim().Length > 0)
+        {
+            try { bc = Code128(d.Code.Trim()); module = ModuleWidth(bc.Width, maxW); } catch { bc = null; }
+        }
+        const float barH = 104f;
+        static float H(SKPaint p) => -p.FontMetrics.Ascent + p.FontMetrics.Descent;
+        float topH = MathF.Max(iconH, name.Length > 0 ? H(namePaint) : 0);
+        float footH = MathF.Max(H(numPaint), H(stampPaint));
+        const float gapTop = 10f, gapFoot = 10f;
+        float total = topH + (bc != null ? gapTop + barH : 0) + gapFoot + footH;
+        float y = MathF.Max(4, (Height - total) / 2f);
+
+        // Draw icon + name centered together on the top row
+        float nameW = name.Length > 0 ? namePaint.MeasureText(name) : 0;
+        float rowW = iconW + (nameW > 0 ? iconGap + nameW : 0);
+        float rx = MathF.Max(pad, cx - rowW / 2f);
+        float iconY = y + (topH - iconH) / 2f;
+        DrawRaffleIcon(c, rx, iconY, iconW, iconH, black);
+        if (name.Length > 0)
+        {
+            float nameBase = y + (topH - H(namePaint)) / 2f - namePaint.FontMetrics.Ascent;
+            c.DrawText(name, rx + iconW + iconGap, nameBase, namePaint);
+        }
+        y += topH;
+
+        // Draw Code 128 barcode
+        if (bc != null)
+        {
+            y += gapTop;
+            float bw = bc.Width * module, bx = MathF.Round(cx - bw / 2f);
+            for (int x = 0; x < bc.Width; x++)
+                if (bc[x, 0]) c.DrawRect(bx + x * module, y, module, barH, black);
+            y += barH;
+        }
+
+        // Draw badge number (with solid underscore bar) and timestamp cleanly on the bottom row
+        y += gapFoot;
+        float footBase = y - numPaint.FontMetrics.Ascent;
+        if (stamp.Length > 0)
+        {
+            float sepW = stampPaint.MeasureText("  •  ");
+            float numW = numPaint.MeasureText(number);
+            float stW = stampPaint.MeasureText(stamp);
+            float combined = numW + sepW + stW;
+            if (combined > maxW)
+            {
+                float s = maxW / combined;
+                numPaint.TextSize *= s; stampPaint.TextSize *= s;
+                sepW = stampPaint.MeasureText("  •  ");
+                numW = numPaint.MeasureText(number);
+                stW = stampPaint.MeasureText(stamp);
+                combined = numW + sepW + stW;
+            }
+            float fx = MathF.Round(cx - combined / 2f);
+            DrawNumber(c, number, fx + numW / 2f, footBase, numPaint, black);
+            stampPaint.TextAlign = SKTextAlign.Left;
+            c.DrawText("  •  " + stamp, fx + numW, footBase, stampPaint);
+        }
+        else
+        {
+            DrawNumber(c, number, cx, footBase, numPaint, black);
+        }
+        return bmp;
+    }
+
+    /// <summary>Full raffle ticket label as held, 732 × 343 (62 × 29 mm).</summary>
+    public static SKBitmap RenderRaffleTicketLabel(RaffleTicketData d)
+    {
+        var label = new SKBitmap(LabelWidth, LabelHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+        label.Erase(SKColors.White);
+        using var printable = RenderRaffleTicket(d);
+        using var c = new SKCanvas(label);
+        c.DrawBitmap(printable, QlRaster.UnprintableSide, LabelTop);
+        return label;
+    }
+
+    public static byte[] RenderRaffleTicketPng(RaffleTicketData d)
+    {
+        using var bmp = RenderRaffleTicketLabel(d);
         using var img = SKImage.FromBitmap(bmp);
         using var data = img.Encode(SKEncodedImageFormat.Png, 100);
         return data.ToArray();

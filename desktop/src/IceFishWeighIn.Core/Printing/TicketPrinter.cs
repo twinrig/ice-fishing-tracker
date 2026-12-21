@@ -69,6 +69,41 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         }
     }
 
+    /// <summary>Prints one physical raffle ticket (62 × 29 mm: raffle icon, angler name, Code 128 barcode, timestamp).</summary>
+    public async Task PrintRaffleTicketAsync(RaffleTicketData ticket, CancellationToken ct = default)
+    {
+        var s = settings();
+        switch (s.PrintMode)
+        {
+            case PrintMode.Off:
+                throw new PrintException("Printing is off (Settings).", sent: false);
+            case PrintMode.Direct:
+            {
+                QlModel model;
+                DirectTarget target;
+                try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
+                catch (Exception e) { throw new PrintException(e.Message, sent: false); }
+                var media = QlMedia.FromPaper(s.Paper);
+                var job = await Task.Run(() => BuildRaffleTicketJob(model, ticket, media, QlPack.For(model, s)), ct);
+                if (target.IsTcp) await SendTcpAsync(target, job, ct);
+                else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
+                break;
+            }
+            default:
+            {
+                var png = await Task.Run(() => BadgeRenderer.RenderRaffleTicketPng(ticket), ct);
+                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, BadgeRenderer.HeightHundredths, "Ice Fish Fest raffle ticket"), ct);
+                break;
+            }
+        }
+    }
+
+    public static byte[] BuildRaffleTicketJob(QlModel model, RaffleTicketData ticket, QlMedia? media = null, QlPack? pack = null)
+    {
+        using var bmp = BadgeRenderer.RenderRaffleTicket(ticket);
+        return QlRaster.BuildJob(model, BadgeRenderer.ToPrintableRows(bmp), media ?? QlMedia.Continuous62, pack);
+    }
+
     public static byte[] BuildAnglerTicketJob(QlModel model, BadgeData card, QlMedia? media = null, QlPack? pack = null)
     {
         using var bmp = BadgeRenderer.Render(card);

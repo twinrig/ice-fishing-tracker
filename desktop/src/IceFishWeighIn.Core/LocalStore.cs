@@ -35,6 +35,7 @@ public sealed class TournamentCache
     public List<Species> Species { get; set; } = [];
     public List<Participant> Participants { get; set; } = [];
     public List<Catch> Catches { get; set; } = [];
+    public List<RaffleWinner> RaffleWinners { get; set; } = [];
     public DateTimeOffset SavedAt { get; set; }
 }
 

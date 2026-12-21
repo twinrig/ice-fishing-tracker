@@ -15,7 +15,7 @@ const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, {
 // leaderboard, big screen, report issues). An admin account can use either; a normal account only Normal.
 const ROLE_LABEL = { admin: 'Admin 🔒', normal: 'Normal' };
 const ROLE_TABS = {
-  admin: ['setup', 'participants', 'weighin', 'leaderboard', 'display', 'issues'],
+  admin: ['setup', 'participants', 'weighin', 'leaderboard', 'display', 'raffle', 'issues'],
   normal: ['participants', 'weighin', 'leaderboard', 'display'],
   public: ['leaderboard', 'display']
 };
@@ -31,7 +31,7 @@ const LS = {
 const S = {
   session: null, user: null, roles: [], role: 'public',
   tournaments: [], tid: null, t: null,
-  species: [], configs: [], participants: [], catches: [],
+  species: [], configs: [], participants: [], catches: [], raffleWinners: [],
   online: navigator.onLine, channel: null, rtDown: false,
   currentParticipant: null, tab: null,
   board: { data: null, version: null, tid: null, timer: null, at: null },
@@ -44,7 +44,7 @@ const SCREEN_MODE = params.get('screen') === '1';
 const BOARD_MODE = !SCREEN_MODE && !params.has('tab') && (params.get('view') === 'leaderboard'
   || (params.has('t') && !params.has('view')) || (!params.has('view') && /(^#|&)board=/.test(location.hash)));
 const KIOSK = SCREEN_MODE || BOARD_MODE; // read-only public pages: never load staff data or show staff controls
-const TAB_NAMES = ['setup', 'participants', 'weighin', 'leaderboard', 'display', 'issues'];
+const TAB_NAMES = ['setup', 'participants', 'weighin', 'leaderboard', 'display', 'raffle', 'issues'];
 function urlParam(k) { return new URLSearchParams(location.search).get(k); }
 // The staff-app screen named in the URL (?tab=…; older full-app URLs used ?view=…).
 function linkedView() {
@@ -449,12 +449,12 @@ function cacheKey() { return 'ift.cache2.' + S.tid; } // v2: decimal lbs, no che
 function saveCache() {
   if (!S.tid || !S.t) return;
   LS.set(cacheKey(), { t: S.t, species: S.species, configs: S.configs,
-    participants: S.participants.map(p => ({ ...p, _pending: undefined })), catches: S.catches.map(c => ({ ...c, _pending: undefined })), at: Date.now() });
+    participants: S.participants.map(p => ({ ...p, _pending: undefined })), catches: S.catches.map(c => ({ ...c, _pending: undefined })), raffleWinners: S.raffleWinners || [], at: Date.now() });
 }
 function loadCache() {
   const c = LS.get(cacheKey(), null);
   if (!c) return;
-  Object.assign(S, { t: c.t, species: c.species || [], configs: c.configs || [], participants: c.participants || [], catches: c.catches || [] });
+  Object.assign(S, { t: c.t, species: c.species || [], configs: c.configs || [], participants: c.participants || [], catches: c.catches || [], raffleWinners: c.raffleWinners || [] });
   Q.filter(op => op.tid === S.tid).forEach(op => applyLocal(op, true));
 }
 
@@ -478,10 +478,17 @@ async function loadTournamentData() {
     ]);
     if (!t.error && !t.data) { if (tid === S.tid) await forgetTournament(tid, true); return; } // deleted elsewhere
     for (const r of [t, sp, cf]) if (r.error) throw r.error;
-    let parts = [], catches = [];
-    if (canReadData()) [parts, catches] = await Promise.all([fetchAll('participants', tid), fetchAll('catches', tid)]);
+    let parts = [], catches = [], raffleWinners = [];
+    if (canReadData()) {
+      const [pAll, cAll, rwRes] = await Promise.all([
+        fetchAll('participants', tid),
+        fetchAll('catches', tid),
+        sb.from('raffle_winners').select('*').eq('tournament_id', tid).order('created_at', { ascending: false }).order('id', { ascending: false })
+      ]);
+      parts = pAll; catches = cAll; raffleWinners = rwRes.error ? [] : (rwRes.data || []);
+    }
     if (tid !== S.tid) return;
-    Object.assign(S, { t: t.data, species: sp.data, configs: cf.data, participants: parts, catches });
+    Object.assign(S, { t: t.data, species: sp.data, configs: cf.data, participants: parts, catches, raffleWinners });
     Q.filter(op => op.tid === tid).forEach(op => applyLocal(op, true));
     saveCache(); setOnline(true);
     ensureCodePool(); updateHeaderImage();
@@ -499,7 +506,7 @@ function subscribeRealtime() {
   const tid = S.tid;
   const handler = table => payload => {
     if (tid !== S.tid) return;
-    const arr = table === 'participants' ? S.participants : S.catches;
+    const arr = table === 'participants' ? S.participants : table === 'raffle_winners' ? S.raffleWinners : S.catches;
     if (payload.eventType === 'DELETE') {
       const i = arr.findIndex(x => x.id === payload.old.id); if (i >= 0) arr.splice(i, 1);
     } else {
@@ -512,6 +519,7 @@ function subscribeRealtime() {
   S.channel = sb.channel('t-' + tid)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'catches', filter: 'tournament_id=eq.' + tid }, handler('catches'))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'participants', filter: 'tournament_id=eq.' + tid }, handler('participants'))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'raffle_winners', filter: 'tournament_id=eq.' + tid }, handler('raffle_winners'))
     .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'tournaments' }, payload => { if (payload.old?.id) forgetTournament(payload.old.id); })
     .subscribe(status => {
       if (status === 'SUBSCRIBED') {
@@ -551,6 +559,7 @@ function refreshViews() {
   if (S.tab === 'weighin') renderRecentCatches();
   if (S.tab === 'leaderboard') renderLeaderboard();
   if (S.tab === 'display') renderDisplay();
+  if (S.tab === 'raffle') renderRaffleAdmin();
 }
 
 // ---------------------------------------------------------------- leaderboard prizes
@@ -1270,19 +1279,22 @@ function renderParticipants() {
   const noDiv = S.participants.filter(needsDivisionFix).length, adults = S.participants.filter(p => divisionState(p) === 'overall').length;
   const noContact = S.participants.filter(p => !p.email || !p.phone).length;
   const holes = n => S.participants.filter(p => p.hole_tickets === n).length;
+  const raffleTotal = S.participants.reduce((sum, p) => sum + (Number(p.raffle_tickets) || 0), 0);
   $('partCount').innerHTML = `${S.participants.length} registered` + (adults ? ` • ${adults} adult${adults === 1 ? '' : 's'} (Overall only)` : '')
     + (holes(1) || holes(2) ? ` • ${holes(1)} one-hole / ${holes(2)} two-hole` : '')
+    + (raffleTotal ? ` • ${raffleTotal} raffle ticket${raffleTotal === 1 ? '' : 's'}` : '')
     + (noDiv ? ` • <button class="text-red-700 underline" onclick="$('partFilter').value='!';renderParticipants()">${noDiv} need an age</button>` : '')
     + (noContact ? ` • <span class="text-amber-700">${noContact} missing email/phone</span>` : '');
   el.innerHTML = list.slice(0, 300).map(p => `
     <div class="flex justify-between items-center border rounded p-3 ${p._failed ? 'border-red-400' : ''}">
       <div>
-        <div class="font-medium">${esc(p.display_name)} ${p._pending ? '<span class="text-xs text-amber-700">(not synced)</span>' : ''}</div>
+        <div class="font-medium">${esc(p.display_name)} ${Number(p.raffle_tickets) > 0 ? `<span class="ml-1 text-xs bg-blue-100 text-blue-800 px-2 py-0.5 rounded-full font-semibold">${Number(p.raffle_tickets)} raffle</span>` : ''} ${p._pending ? '<span class="text-xs text-amber-700">(not synced)</span>' : ''}</div>
         <div class="text-sm text-slate-500">ID: ${esc(p.participant_code || 'pending')} • Age ${p.age ?? '—'} • ${divisionLabel(p)} • ${p.hole_tickets ? holesText(p) : '<span class="text-amber-700">ticket type not set</span>'}${!p.email || !p.phone ? ` • <span class="text-amber-700">⚠ missing ${[!p.email && 'email', !p.phone && 'phone'].filter(Boolean).join(' & ')}</span>` : ''}</div>
         ${p.notes ? `<div class="text-xs text-slate-500 mt-0.5">Note: ${esc(p.notes)}</div>` : ''}
       </div>
       <div class="flex gap-2">
         <button onclick="openParticipantModal('${p.id}')" class="text-sm px-3 py-1 bg-slate-200 rounded">Edit</button>
+        <button onclick="openRaffleModal('${p.id}')" class="text-sm px-3 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded font-medium" ${p.participant_code ? '' : 'disabled'}>Raffle</button>
         <button onclick="printParticipantCardById('${p.id}')" class="text-sm px-3 py-1 bg-blue-100 rounded" ${p.participant_code ? '' : 'disabled'}>Print Card</button>
       </div>
     </div>`).join('') + (list.length > 300 ? `<p class="text-xs text-slate-500">Showing 300 of ${list.length}. Use the filter.</p>` : '')
@@ -1320,41 +1332,127 @@ function anglerGroupText(p) {
   else if (divisionState(p) === 'overall') bits.push('Adult');
   if (p.hole_tickets === 1) bits.push('1 Hole');
   else if (p.hole_tickets === 2) bits.push('2 Holes');
+  if (Number(p.raffle_tickets) > 0) bits.push(`${Number(p.raffle_tickets)} Raffle`);
   return bits.filter(Boolean).join(' · ');
 }
-function printParticipantCard(p) {
-  const card = `<div class="print-card"><div class="ac-body">
+function anglerCardHtml(p) {
+  return `<div class="print-card"><div class="ac-body">
       <div class="ac-name">${esc(p.display_name)}</div>
       ${anglerGroupText(p) ? `<div class="ac-group">${esc(anglerGroupText(p))}</div>` : ''}
-      <svg class="ac-bc"></svg>
+      <svg class="ac-bc" data-code="${esc(p.participant_code || '')}"></svg>
       <div class="ac-num">${esc(anglerNumberText(p.participant_code))}</div>
     </div></div>`;
-  showPrintPreview(card);
-  setTimeout(() => {
-    document.querySelectorAll('#printPreviewContent .ac-bc, #printArea .ac-bc').forEach(svg => {
-      // margin 10 = 10-module quiet zones inside the SVG; integer module width keeps bars crisp.
-      try { JsBarcode(svg, p.participant_code, { format: 'CODE128', width: 2, height: 60, margin: 0, displayValue: false }); } catch (e) {}
-    });
-    fitAnglerCardNames();
-  }, 30);
 }
-// Long names and group lines shrink to fit the 59 mm content width.
+// Crisp black-and-white vector stubbed raffle ticket icon (thermal monochrome, matches desktop BadgeRenderer.DrawRaffleIcon).
+function raffleTicketIconSvg() {
+  return `<svg class="rf-icon" viewBox="0 0 68 44" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <path d="M8,3 L60,3 Q65,3 65,8 L65,14 A8,8 0 0,0 65,30 L65,36 Q65,41 60,41 L8,41 Q3,41 3,36 L3,30 A8,8 0 0,0 3,14 L3,8 Q3,3 8,3 Z" fill="none" stroke="#000" stroke-width="3.6" stroke-linejoin="round"/>
+    <line x1="46" y1="6" x2="46" y2="38" stroke="#000" stroke-width="2.6" stroke-dasharray="4.5,3.5"/>
+    <polygon points="26,10 29.3,17.2 37.2,18.2 31.4,23.6 32.9,31.4 26,27.6 19.1,31.4 20.6,23.6 14.8,18.2 22.7,17.2" fill="#000"/>
+  </svg>`;
+}
+function formatRaffleTimestamp(iso) {
+  const when = iso ? new Date(iso) : new Date();
+  return when.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago', timeZoneName: 'short' });
+}
+function raffleTicketHtml(p, purchasedAt) {
+  return `<div class="print-card raffle-card"><div class="ac-body">
+      <div class="rf-top">${raffleTicketIconSvg()}<div class="ac-name">${esc(p.display_name)}</div></div>
+      <svg class="ac-bc" data-code="${esc(p.participant_code || '')}"></svg>
+      <div class="rf-foot"><span class="rf-num">${esc(anglerNumberText(p.participant_code))}</span> &bull; ${esc(formatRaffleTimestamp(purchasedAt))}</div>
+    </div></div>`;
+}
+function renderCardBarcodes() {
+  document.querySelectorAll('#printPreviewContent .ac-bc, #printArea .ac-bc').forEach(svg => {
+    const code = svg.dataset.code || '';
+    if (!code) return;
+    try { JsBarcode(svg, code, { format: 'CODE128', width: 2, height: 60, margin: 0, displayValue: false }); } catch (e) {}
+  });
+  fitAnglerCardNames();
+}
+function printParticipantCard(p) {
+  showPrintPreview(anglerCardHtml(p));
+  setTimeout(renderCardBarcodes, 30);
+}
+function printRafflePurchase(p, quantity, purchasedAt) {
+  const labels = [];
+  for (let i = 0; i < quantity; i++) labels.push(raffleTicketHtml(p, purchasedAt));
+  labels.push(anglerCardHtml(p));
+  showPrintPreview(labels.join(''));
+  setTimeout(renderCardBarcodes, 30);
+}
+// Long names, group lines, and raffle footers shrink to fit the 59 mm content width.
 function fitAnglerCardNames() {
-  document.querySelectorAll('#printPreviewContent .ac-name, #printArea .ac-name, #printPreviewContent .ac-group, #printArea .ac-group').forEach(el => {
+  document.querySelectorAll('#printPreviewContent .ac-name, #printArea .ac-name, #printPreviewContent .ac-group, #printArea .ac-group, #printPreviewContent .rf-foot, #printArea .rf-foot').forEach(el => {
     el.style.fontSize = '';
-    const pt = el.classList.contains('ac-group') ? 9 : 15;
-    const max = el.parentElement.clientWidth;
-    if (max > 0 && el.scrollWidth > max) el.style.fontSize = (pt * max / el.scrollWidth * 0.98) + 'pt';
+    const isRaffleName = el.classList.contains('ac-name') && el.closest('.raffle-card');
+    const pt = el.classList.contains('rf-foot') ? 7.8 : el.classList.contains('ac-group') ? 9 : isRaffleName ? 13.5 : 15;
+    const body = el.closest('.ac-body') || el.parentElement;
+    const max = isRaffleName ? (body.clientWidth - 30) : body.clientWidth;
+    if (max > 0 && el.scrollWidth > max) el.style.fontSize = (pt * max / el.scrollWidth * 0.96) + 'pt';
   });
 }
-// Page size 62 × 29 mm only while an angler ticket prints (same as the DK-11209 weigh ticket page).
+// Page size 62 × 29 mm only while angler/raffle tickets print.
 function anglerCardPageCss(on) {
   let pg = $('ticketPageCss');
   if (!pg) { pg = document.createElement('style'); pg.id = 'ticketPageCss'; document.head.appendChild(pg); }
   if (!on) { pg.textContent = ''; return; }
-  const hide = '@media print { html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; } body > *:not(#printArea) { display: none !important; } #printArea { position: static !important; margin: 0; padding: 0; } html, body, #printArea { width: 62mm; height: 29mm; overflow: hidden; } }';
+  const multi = document.querySelectorAll('#printArea .print-card').length > 1;
+  const boxRule = multi
+    ? 'html, body, #printArea { width: 62mm; height: auto; overflow: visible; }'
+    : 'html, body, #printArea { width: 62mm; height: 29mm; overflow: hidden; }';
+  const hide = '@media print { html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; } body > *:not(#printArea) { display: none !important; } #printArea { position: static !important; margin: 0; padding: 0; } ' + boxRule + ' }';
   pg.textContent = '@page { size: 62mm 29mm; margin: 0; } ' + hide;
 }
+
+// ---- Raffle ticket purchase modal (Participants tab)
+function openRaffleModal(id) {
+  const p = S.participants.find(x => x.id === id);
+  if (!p || !p.participant_code) return;
+  S.raffleParticipantId = id;
+  const cur = Number(p.raffle_tickets) || 0;
+  $('rfModalTitle').textContent = 'Purchase Raffle Tickets – ' + p.display_name;
+  $('rfModalInfo').textContent = `Badge: ${p.participant_code} • Current raffle tickets: ${cur}`;
+  $('rfQty').value = '1';
+  $('rfModalMsg').textContent = '';
+  $('rfBuyBtn').disabled = false;
+  updateRaffleSummary();
+  openModal('raffleModal');
+  setTimeout(() => { $('rfQty').focus(); $('rfQty').select(); }, 0);
+}
+function closeRaffleModal() { S.raffleParticipantId = null; closeModal('raffleModal'); }
+function setRaffleQty(n) { $('rfQty').value = String(n); updateRaffleSummary(); $('rfQty').focus(); }
+function updateRaffleSummary() {
+  const p = S.participants.find(x => x.id === S.raffleParticipantId);
+  const q = parseInt($('rfQty').value, 10);
+  const cur = Number(p?.raffle_tickets) || 0;
+  if (Number.isInteger(q) && q >= 1 && q <= 500) {
+    $('rfModalSummary').textContent = `Prints ${q} raffle ticket${q === 1 ? '' : 's'} + 1 updated angler ticket (new total: ${cur + q} Raffle).`;
+    $('rfBuyBtn').disabled = false;
+  } else {
+    $('rfModalSummary').textContent = 'Enter a whole number between 1 and 500.';
+    $('rfBuyBtn').disabled = true;
+  }
+}
+async function submitRafflePurchase() {
+  const p = S.participants.find(x => x.id === S.raffleParticipantId);
+  if (!p) return;
+  const q = parseInt($('rfQty').value, 10);
+  if (!Number.isInteger(q) || q < 1 || q > 500) return msg('rfModalMsg', 'Enter a whole number between 1 and 500.', false);
+  if (!S.online) return msg('rfModalMsg', 'Raffle purchases need an internet connection so counts stay synced across stations.', false);
+  $('rfBuyBtn').disabled = true;
+  msg('rfModalMsg', 'Saving purchase…');
+  const { data, error } = await sb.rpc('purchase_raffle_tickets', { p_participant_id: p.id, p_quantity: q });
+  $('rfBuyBtn').disabled = false;
+  if (error) return msg('rfModalMsg', isNetErr(error) ? 'Network error – try again when online.' : error.message, false);
+  p.raffle_tickets = Number(data?.raffle_tickets ?? ((Number(p.raffle_tickets) || 0) + q));
+  const purchasedAt = data?.purchased_at || new Date().toISOString();
+  saveCache();
+  renderParticipants();
+  closeRaffleModal();
+  printRafflePurchase(p, q, purchasedAt);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('raffleModal')?.classList.contains('hidden')) closeRaffleModal(); });
 // Weigh ticket: default is 62×85 mm DK-22205 continuous (see @page in printWeighTicketBrowser).
 // Ticket format is per-device (localStorage). 'dk11209' is the 62×29 mm die-cut portrait layout.
 function ticketFormat() { return LS.get('ift.ticketFormat', 'dk22205') === 'dk11209' ? 'dk11209' : 'dk22205'; }
@@ -2226,12 +2324,13 @@ function computeBoards() {
   const t = S.t;
   return { tournament: { id: t.id, name: t.name, year: t.year, status: t.status, header_image_url: t.header_image_url,
     age_group_prizes: t.age_group_prizes || {},
-    screen: { scroll_speed: t.screen_scroll_speed, pause_seconds: t.screen_pause_seconds } }, boards, local: true };
+    screen: { scroll_speed: t.screen_scroll_speed, pause_seconds: t.screen_pause_seconds } }, boards, raffle_winners: S.raffleWinners || [], local: true };
 }
 const BOARD_NOTE = {
   overall: "Everyone – each angler's single biggest fish (any species).",
   youth: "Each angler's single biggest fish (any species). Kids also appear in Overall.",
-  species: "Each angler's biggest fish of that species."
+  species: "Each angler's biggest fish of that species.",
+  raffle: "Raffle prize winners drawn during the tournament."
 };
 // A board is either plain ({rows}) or grouped ({groups:[{name, rows}]}) – one section per species / age group.
 function boardSections(b) { return b.groups ? b.groups : [{ name: null, rows: b.rows || [] }]; }
@@ -2274,6 +2373,7 @@ function boardDisplays(data) {
   if (overall) add('overall', 'Overall', 'overall', overall.rows, true);
   for (const g of (boards.find(b => b.key === 'youth')?.groups || [])) add(slug(g.name) || 'youth', g.name, 'youth', g.rows, true);
   for (const g of (boards.find(b => b.key === 'species')?.groups || [])) add(slug(g.name) || 'species', g.name, 'species', g.rows, false);
+  out.push({ slug: 'raffle', title: 'Raffle Winners', key: 'raffle', rows: data?.raffle_winners || [], showSpecies: false, prizes: null });
   const seen = {};
   out.forEach((d, i) => { seen[d.slug] = (seen[d.slug] || 0) + 1; if (seen[d.slug] > 1) d.slug += '-' + i; });
   return out;
@@ -2297,6 +2397,22 @@ window.addEventListener('popstate', () => {
 });
 function currentBoards() { return canReadData() && S.t ? computeBoards() : S.board.data; }
 
+function raffleWinnerRows(rows, size = 'page') {
+  const tv = size === 'tv';
+  const rowCls = tv
+    ? 'flex items-baseline gap-4 border-b border-[color:var(--tv-line)] py-2 text-2xl'
+    : 'flex items-baseline gap-3 md:gap-4 border-b border-[color:var(--tv-line)] py-2.5 text-base md:text-xl';
+  if (!rows || !rows.length) {
+    return tv ? '<p class="text-sky-200/60 text-xl py-1">No raffle winners yet</p>' : '<p class="text-sky-200/70 py-3">No raffle winners announced yet.</p>';
+  }
+  return rows.map((r, i) => `<div class="${rowCls}">
+      <span class="flex-1 min-w-0 truncate font-medium"><span class="text-sky-300 mr-1.5">${i + 1}.</span>${esc(r.winner_name)}</span>
+      <span class="flex-1 min-w-0 truncate text-amber-300 font-semibold text-right">🏆 ${esc(r.prize_name)}</span>
+    </div>`).join('');
+}
+function raffleWinnerHead() {
+  return '<div class="flex gap-3 md:gap-4 pb-1 border-b border-[color:var(--tv-line)] text-xs uppercase tracking-wide text-sky-200/80"><span class="flex-1">Winner</span><span class="flex-1 text-right">Prize</span></div>';
+}
 function renderLeaderboard() {
   const data = currentBoards();
   $('boardHeading').textContent = data?.tournament ? `${data.tournament.name} – Leaderboard` : 'Leaderboard';
@@ -2312,11 +2428,19 @@ function renderLeaderboard() {
   $('boardTabs').innerHTML = displays.map((d, i) => `<button role="tab" aria-selected="${i === idx}" onclick="selectBoard('${d.slug}')"
       class="px-3 py-2 rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-sky-300 ${i === idx ? 'bg-[color:var(--brand-cyan)] text-[color:var(--tv-bg)] font-semibold' : 'border border-[color:var(--tv-line)] text-sky-200 hover:border-sky-300 hover:text-white'}">${esc(d.title)}</button>`).join('');
   const d = displays[idx], n = d.rows.length;
-  $('boardContent').innerHTML = `
-    <div class="text-2xl md:text-3xl font-bold uppercase tracking-wider text-sky-300 border-b-2 border-sky-700 pb-1 mb-2">${esc(d.title)}</div>
-    <div class="text-xs text-sky-200/70 mb-3">${esc(BOARD_NOTE[d.key] || '')}${n ? ` • ${n} angler${n === 1 ? '' : 's'}` : ''}</div>
-    ${placeHead(d.showSpecies, !!d.prizes && d.prizes.count > 0)}
-    ${placeRows(d.rows, { showSpecies: d.showSpecies, size: 'page', prizes: d.prizes })}`;
+  if (d.key === 'raffle') {
+    $('boardContent').innerHTML = `
+      <div class="text-2xl md:text-3xl font-bold uppercase tracking-wider text-sky-300 border-b-2 border-sky-700 pb-1 mb-2">${esc(d.title)}</div>
+      <div class="text-xs text-sky-200/70 mb-3">${esc(BOARD_NOTE.raffle)}${n ? ` • ${n} winner${n === 1 ? '' : 's'}` : ''}</div>
+      ${raffleWinnerHead()}
+      ${raffleWinnerRows(d.rows, 'page')}`;
+  } else {
+    $('boardContent').innerHTML = `
+      <div class="text-2xl md:text-3xl font-bold uppercase tracking-wider text-sky-300 border-b-2 border-sky-700 pb-1 mb-2">${esc(d.title)}</div>
+      <div class="text-xs text-sky-200/70 mb-3">${esc(BOARD_NOTE[d.key] || '')}${n ? ` • ${n} angler${n === 1 ? '' : 's'}` : ''}</div>
+      ${placeHead(d.showSpecies, !!d.prizes && d.prizes.count > 0)}
+      ${placeRows(d.rows, { showSpecies: d.showSpecies, size: 'page', prizes: d.prizes })}`;
+  }
   const active = $('boardTabs').children[idx];
   if (active && S.lastBoardIdx !== idx) { const c = $('boardTabs'); c.scrollLeft = active.offsetLeft - (c.clientWidth - active.offsetWidth) / 2; S.lastBoardIdx = idx; }
 }
@@ -2420,6 +2544,7 @@ function tvHtml(data) {
     h += `<section class="mb-10 tv-age-slide" data-group="${esc(g.name)}">${head(g.name + ' – Top ' + n)}${body}</section>`;
   }
   if (species?.groups?.length) h += `<section class="mb-10">${head('Species – Top ' + TV_TOP.species)}<div class="grid grid-cols-1 xl:grid-cols-2 gap-x-10">${species.groups.map(g => { const pz = prizesFor(g.name, allPrizes), n = Math.max(TV_TOP.species, pz.count); return `<div>${sub(g.name)}${tvRows(g.rows, n, false, false, pz)}</div>`; }).join('')}</div></section>`;
+  if (data?.raffle_winners?.length) h += `<section class="mb-10">${head('Raffle Prize Winners')}${raffleWinnerRows(data.raffle_winners, 'tv')}</section>`;
   return h;
 }
 function renderDisplay() {
@@ -2547,6 +2672,82 @@ async function saveIssue(id) {
   updateIssuesBadge(); renderIssues(); toast('Issue saved.');
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('issueModal').classList.contains('hidden')) closeIssueModal(); });
+
+
+// ---------------------------------------------------------------- raffle winners (admin)
+let rfLinkedParticipantId = null;
+function onRaffleWinnerNameInput() {
+  if (!rfLinkedParticipantId) return;
+  const p = S.participants.find(x => x.id === rfLinkedParticipantId);
+  if (!p || p.display_name.toLowerCase() !== $('rfWinnerName').value.trim().toLowerCase()) rfLinkedParticipantId = null;
+}
+function lookupRaffleAngler() {
+  const raw = ($('rfLookup')?.value || '').trim();
+  if (!raw) { $('rfLookupMsg').textContent = ''; return; }
+  const code = normCode(S.t?.year, raw);
+  const p = (code && S.participants.find(x => x.participant_code === code))
+    || S.participants.find(x => x.display_name.toLowerCase().includes(raw.toLowerCase()));
+  if (!p) { $('rfLookupMsg').textContent = 'No participant found for "' + raw + '"'; return; }
+  rfLinkedParticipantId = p.id;
+  $('rfWinnerName').value = p.display_name;
+  $('rfLookupMsg').textContent = `Auto-filled from ${p.display_name} (${p.participant_code || 'no #'})`;
+  $('rfLookup').value = '';
+  $('rfPrizeName').focus();
+}
+function renderRaffleAdmin() {
+  const el = $('rfList'); if (!el) return;
+  if (!hasRole('admin')) { el.innerHTML = '<p class="text-slate-500">Admin mode required.</p>'; return; }
+  const list = (S.raffleWinners || []).slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  $('rfCount').textContent = `${list.length} winner${list.length === 1 ? '' : 's'}`;
+  el.innerHTML = list.map(w => `
+    <div class="border rounded-lg p-3 flex flex-wrap gap-2 items-center" data-rw="${w.id}">
+      <input class="rw-name flex-1 min-w-[10rem] border rounded px-2.5 py-1.5 text-sm" value="${esc(w.winner_name)}" maxlength="120" aria-label="Winner name">
+      <input class="rw-prize flex-1 min-w-[12rem] border rounded px-2.5 py-1.5 text-sm" value="${esc(w.prize_name)}" maxlength="160" aria-label="Prize name">
+      <button type="button" onclick="saveRaffleWinner('${w.id}')" class="px-3 py-1.5 bg-blue-600 text-white rounded text-sm">Save</button>
+      <button type="button" onclick="deleteRaffleWinner('${w.id}')" class="px-3 py-1.5 border border-red-300 text-red-700 hover:bg-red-50 rounded text-sm">Delete</button>
+    </div>`).join('') || '<p class="text-slate-500 text-sm">No raffle winners added yet.</p>';
+}
+async function addRaffleWinner() {
+  if (!hasRole('admin') || !S.tid) return;
+  const winner_name = $('rfWinnerName').value.trim();
+  const prize_name = $('rfPrizeName').value.trim();
+  if (!winner_name) return msg('rfMsg', 'Enter a winner name.', false);
+  if (!prize_name) return msg('rfMsg', 'Enter a prize name.', false);
+  if (!S.online) return msg('rfMsg', 'Adding raffle winners requires an internet connection.', false);
+  $('rfAddBtn').disabled = true;
+  const { data, error } = await sb.from('raffle_winners').insert({
+    tournament_id: S.tid, winner_name, prize_name, participant_id: rfLinkedParticipantId || null
+  }).select().single();
+  $('rfAddBtn').disabled = false;
+  if (error) return msg('rfMsg', error.message, false);
+  S.raffleWinners = [data, ...(S.raffleWinners || []).filter(x => x.id !== data.id)];
+  rfLinkedParticipantId = null;
+  $('rfWinnerName').value = ''; $('rfPrizeName').value = ''; $('rfLookupMsg').textContent = '';
+  saveCache(); renderRaffleAdmin();
+  msg('rfMsg', `Added ${winner_name} — ${prize_name}.`);
+  $('rfWinnerName').focus();
+}
+async function saveRaffleWinner(id) {
+  if (!hasRole('admin')) return;
+  const box = document.querySelector(`[data-rw="${id}"]`);
+  if (!box) return;
+  const winner_name = box.querySelector('.rw-name').value.trim();
+  const prize_name = box.querySelector('.rw-prize').value.trim();
+  if (!winner_name || !prize_name) return toast('Winner name and prize name are required.', false);
+  const { data, error } = await sb.from('raffle_winners').update({ winner_name, prize_name }).eq('id', id).select().maybeSingle();
+  if (error || !data) return toast(error ? error.message : 'Not saved – Admin mode may have locked. Enter the PIN again.', false);
+  const i = S.raffleWinners.findIndex(x => x.id === id);
+  if (i >= 0) S.raffleWinners[i] = data;
+  saveCache(); renderRaffleAdmin(); toast('Raffle winner updated.');
+}
+async function deleteRaffleWinner(id) {
+  if (!hasRole('admin')) return;
+  if (!confirm('Remove this raffle winner from the leaderboard?')) return;
+  const { error } = await sb.from('raffle_winners').delete().eq('id', id);
+  if (error) return toast(error.message, false);
+  S.raffleWinners = (S.raffleWinners || []).filter(x => x.id !== id);
+  saveCache(); renderRaffleAdmin(); toast('Raffle winner removed.');
+}
 
 // ---------------------------------------------------------------- startup
 document.addEventListener('DOMContentLoaded', async () => {

@@ -127,6 +127,7 @@
      </TabItem>
      <TabItem Header="Participants" x:Name="ParticipantsTab" />
      <TabItem Header="Setup" x:Name="SetupTab" />
+     <TabItem Header="Raffle" x:Name="RaffleTab" />
      <TabItem x:Name="IssuesTab">
        <TabItem.Header>
          <StackPanel Orientation="Horizontal" Spacing="6">

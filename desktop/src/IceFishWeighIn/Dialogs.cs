@@ -87,6 +87,82 @@ public static class Dialogs
         await d.ShowDialog(owner);
     }
 
+
+    // ------------------------------------------------------------------ purchase raffle tickets + print
+    public static async Task<bool> PurchaseRaffle(Window owner, WeighInService svc, Participant p)
+    {
+        var d = new Dlg("Purchase raffle tickets – " + p.DisplayName, 480);
+        bool purchased = false;
+        var current = Text($"Badge: {p.ParticipantCode ?? "pending"}  •  Current raffle tickets: {p.RaffleTickets}", 13, fg: Muted);
+        var qtyBox = Box("1", "Quantity (1–500)", 110);
+        var summary = Text("", 13);
+        var msg = Msg();
+
+        int ParseQty() => int.TryParse((qtyBox.Text ?? "").Trim(), out var q) ? q : 0;
+        void UpdateSummary()
+        {
+            int q = ParseQty();
+            if (q >= 1 && q <= 500)
+                summary.Text = $"Will print {q} raffle ticket{(q == 1 ? "" : "s")} + 1 updated angler ticket (new total: {p.RaffleTickets + q} Raffle).";
+            else
+                summary.Text = "Enter a whole number between 1 and 500.";
+        }
+        qtyBox.TextChanged += (_, _) => UpdateSummary();
+        UpdateSummary();
+
+        Button Quick(int n) => Btn($"+{n}", () => { qtyBox.Text = n.ToString(); qtyBox.Focus(); });
+        var go = Btn("Purchase & Print", () => { }, "primary");
+        async Task Submit()
+        {
+            int q = ParseQty();
+            if (q < 1 || q > 500) { Say(msg, "Enter a quantity between 1 and 500.", false); qtyBox.Focus(); return; }
+            if (string.IsNullOrEmpty(p.ParticipantCode)) { Say(msg, "This participant has no badge number yet.", false); return; }
+            go.IsEnabled = false;
+            try
+            {
+                Say(msg, "Saving purchase…");
+                var res = await svc.PurchaseRaffleTicketsAsync(p, q);
+                purchased = true;
+                current.Text = $"Badge: {p.ParticipantCode}  •  Current raffle tickets: {res.TotalTickets}";
+                Say(msg, $"Saved! Printing {q} raffle ticket{(q == 1 ? "" : "s")} + 1 updated angler ticket…");
+                await svc.PrintRafflePurchaseAsync(p, q, res.PurchasedAt);
+                Say(msg, $"Printed {q} raffle ticket{(q == 1 ? "" : "s")} + updated angler ticket ({res.TotalTickets} Raffle).");
+                UpdateSummary();
+            }
+            catch (PrintException e)
+            {
+                Say(msg, "Purchase saved, but printing failed: " + e.Message, false);
+            }
+            catch (Exception e)
+            {
+                Say(msg, e.Message, false);
+            }
+            finally { go.IsEnabled = true; }
+        }
+        go.Click += async (_, _) => await Submit();
+        qtyBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) await Submit(); };
+
+        // Live preview of a single raffle ticket
+        if (!string.IsNullOrEmpty(p.ParticipantCode))
+        {
+            using var ms = new MemoryStream(BadgeRenderer.RenderRaffleTicketPng(RaffleTicketData.From(p, DateTimeOffset.UtcNow)));
+            d.Body.Children.Add(new Border
+            {
+                BorderBrush = Line, BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center,
+                Child = new Image { Source = new Bitmap(ms), Width = 366, Height = 171 },
+            });
+        }
+
+        d.Body.Children.Add(current);
+        d.Body.Children.Add(Wrap(Quick(1), Quick(2), Quick(5), Quick(10), qtyBox));
+        d.Body.Children.Add(summary);
+        d.Body.Children.Add(Row(go, Btn("Close", () => d.Close())));
+        d.Body.Children.Add(msg);
+        d.Opened += (_, _) => qtyBox.Focus();
+        await d.ShowDialog(owner);
+        return purchased;
+    }
+
     // ------------------------------------------------------------------ walk-up / edit participant
     /// <summary>Returns the saved participant (null if cancelled).</summary>
     public static async Task<WeighInService.SaveResult?> Participant(Window owner, WeighInService svc, Participant? p)

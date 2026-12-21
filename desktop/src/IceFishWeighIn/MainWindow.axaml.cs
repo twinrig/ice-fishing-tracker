@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     readonly DispatcherTimer _syncTimer, _refreshTimer, _printerTimer, _adminTimer;
     readonly ParticipantsView _participants;
     readonly SetupView _setup;
+    readonly RaffleView _raffle;
     readonly IssuesView _issues;
     DateTimeOffset _lastActivity = DateTimeOffset.UtcNow;
     int _ticketLimit = 50;
@@ -37,12 +38,14 @@ public partial class MainWindow : Window
         _svc.Changed += () => Dispatcher.UIThread.Post(Render);
         _participants = new ParticipantsView(_svc, () => this);
         _setup = new SetupView(_svc, () => this) { PrinterSaved = async () => { Render(); await CheckPrinter(); } };
+        _raffle = new RaffleView(_svc);
         _issues = new IssuesView(_svc, ReportIssue);
-        ParticipantsTab.Content = _participants; SetupTab.Content = _setup; IssuesTab.Content = _issues;
+        ParticipantsTab.Content = _participants; SetupTab.Content = _setup; RaffleTab.Content = _raffle; IssuesTab.Content = _issues;
         MainArea.SelectionChanged += async (_, e) =>
         {
             if (e.Source != MainArea) return;
             RenderViews();
+            if (MainArea.SelectedItem == RaffleTab && _svc.AdminMode) await _raffle.Load();
             if (MainArea.SelectedItem == IssuesTab && _svc.AdminMode) await _issues.Load();
         };
         ModeBox.SelectionChanged += async (_, _) => await ChangeMode();
@@ -133,8 +136,8 @@ public partial class MainWindow : Window
         _suppressMode = false;
         AdminChip.IsVisible = _svc.AdminMode;
         AdminText.Text = _svc.AdminUntil is { } until ? $"Admin mode (unlocked until {CentralTime.FormatTime(until)})" : "Admin mode";
-        SetupTab.IsVisible = IssuesTab.IsVisible = _svc.AdminMode;
-        if (!_svc.AdminMode && (MainArea.SelectedItem == SetupTab || MainArea.SelectedItem == IssuesTab)) MainArea.SelectedItem = WeighTab;
+        SetupTab.IsVisible = RaffleTab.IsVisible = IssuesTab.IsVisible = _svc.AdminMode;
+        if (!_svc.AdminMode && (MainArea.SelectedItem == SetupTab || MainArea.SelectedItem == RaffleTab || MainArea.SelectedItem == IssuesTab)) MainArea.SelectedItem = WeighTab;
         var openIssues = _svc.OpenIssueCount;
         IssuesBadge.IsVisible = openIssues > 0; IssuesBadgeText.Text = openIssues.ToString();
         if (_svc.Notice is { } notice) { _svc.Notice = null; Say(notice, false); }
@@ -196,6 +199,7 @@ public partial class MainWindow : Window
     {
         if (MainArea.SelectedItem == ParticipantsTab) _participants.Render();
         else if (MainArea.SelectedItem == SetupTab) _setup.Render();
+        else if (MainArea.SelectedItem == RaffleTab) _raffle.Render();
         else if (MainArea.SelectedItem == IssuesTab) _issues.Render();
     }
 
@@ -249,7 +253,7 @@ public partial class MainWindow : Window
 
     async Task ReportIssue()
     {
-        var view = MainArea.SelectedItem == ParticipantsTab ? "participants" : MainArea.SelectedItem == SetupTab ? "setup" : MainArea.SelectedItem == IssuesTab ? "issues" : "weighin";
+        var view = MainArea.SelectedItem == ParticipantsTab ? "participants" : MainArea.SelectedItem == SetupTab ? "setup" : MainArea.SelectedItem == RaffleTab ? "raffle" : MainArea.SelectedItem == IssuesTab ? "issues" : "weighin";
         var ctx = _svc.IssueContext(view);
         ctx["screen"] = $"{(int)Bounds.Width}x{(int)Bounds.Height}";
         await Dialogs.Issue(this, _svc, ctx);

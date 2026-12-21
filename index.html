@@ -63,6 +63,16 @@
   .print-card .ac-num { font-size: 9pt; font-weight: 700; line-height: 1.1; white-space: nowrap; margin-top: 0.2mm; }
   .print-card .ac-bc { display: block; flex: none; margin-top: 0.5mm; width: 52mm; max-width: 100%; height: 8.5mm; }
   .print-card .ac-name, .print-card .ac-num, .print-card .ac-group { flex: none; }
+  .print-card.raffle-card .rf-top { display: flex; align-items: center; justify-content: center; gap: 1.4mm; max-width: 100%; }
+  .print-card.raffle-card .rf-icon { width: 6.2mm; height: 4mm; flex: none; display: block; }
+  .print-card.raffle-card .ac-name { font-size: 13.5pt; }
+  .print-card.raffle-card .ac-bc { height: 8.8mm; margin-top: 0.6mm; }
+  .print-card.raffle-card .rf-foot { font-size: 7.8pt; line-height: 1.1; white-space: nowrap; max-width: 100%; margin-top: 0.4mm; }
+  .print-card.raffle-card .rf-num { font-weight: 700; }
+  @media print {
+    #printArea .print-card { break-after: page; page-break-after: always; }
+    #printArea .print-card:last-child { break-after: auto; page-break-after: auto; }
+  }
   /* Weigh ticket: 62mm continuous tape (Brother QL-800, DK-22205), 2mm margins => 58mm content, black only. */
   /* The @page size (62mm x 85mm, 2mm margins) is added by printWeighTicket() only while a ticket prints. */
   .print-ticket { width: 58mm; box-sizing: border-box; padding: 1mm 1.5mm; background: #fff; color: #000;
@@ -225,20 +235,21 @@
   #signInModal button[type="button"] { color: #0f172a; background: #fff; }
   /* All modal cards stay dark-on-white when body.lb-view / body.screen-mode sets color: #fff. */
   #pinModal > form, #signInModal > form, #issueModal > form, #deleteModal > form,
-  #modal > div, #ticketModal > div, #queueModal > div, #printPreviewModal > div {
+  #modal > div, #ticketModal > div, #queueModal > div, #printPreviewModal > div, #raffleModal > form {
     color: #0f172a;
   }
   #pinModal input, #deleteModal input,
   #issueModal input, #issueModal select, #issueModal textarea,
   #modal input:not([type="radio"]):not([type="checkbox"]), #modal select, #modal textarea,
-  #ticketModal input:not([type="hidden"]), #ticketModal select, #ticketModal textarea {
+  #ticketModal input:not([type="hidden"]), #ticketModal select, #ticketModal textarea,
+  #raffleModal input {
     color: #0f172a;
     caret-color: #0f172a;
     background-color: #fff;
   }
   #pinModal input::placeholder, #deleteModal input::placeholder,
   #issueModal input::placeholder, #issueModal textarea::placeholder,
-  #modal input::placeholder, #ticketModal input::placeholder { color: #64748b; opacity: 1; }
+  #modal input::placeholder, #ticketModal input::placeholder, #raffleModal input::placeholder { color: #64748b; opacity: 1; }
 </style>
 </head>
 <body class="text-slate-900">
@@ -274,6 +285,7 @@
     <button data-tab="weighin" onclick="showTab('weighin')" class="tab-btn px-3 py-2 hidden">Weigh-in</button>
     <button data-tab="leaderboard" onclick="showTab('leaderboard')" class="tab-btn px-3 py-2">Leaderboard</button>
     <button data-tab="display" onclick="showTab('display')" class="tab-btn px-3 py-2">Big Screen</button>
+    <button data-tab="raffle" onclick="showTab('raffle')" class="tab-btn px-3 py-2 hidden">Raffle</button>
     <button data-tab="issues" onclick="showTab('issues')" class="tab-btn px-3 py-2 hidden">Issues <span id="issuesBadge" class="hidden ml-1 text-xs bg-amber-500 text-white rounded-full px-1.5"></span></button>
   </nav>
 
@@ -511,6 +523,44 @@
     </div>
   </section>
 
+  <!-- RAFFLE WINNERS (admin) -->
+  <section id="tab-raffle" class="tab hidden space-y-4">
+    <div class="bg-white rounded-xl shadow p-6">
+      <h2 class="text-xl font-semibold mb-1">Raffle Prize Winners</h2>
+      <p class="text-sm text-slate-600 mb-4">Winners added here appear live on the Leaderboard's <b>Raffle Winners</b> tab and the Big Screen.</p>
+      <div class="mb-3 p-3 bg-slate-50 rounded-lg">
+        <label class="block text-xs font-medium text-slate-600 mb-1">Optional: scan or type a badge # to auto-fill the winner's name</label>
+        <div class="flex flex-wrap gap-2 items-center">
+          <input id="rfLookup" placeholder="Badge # or participant name" class="flex-1 min-w-[14rem] border rounded px-3 py-1.5 text-sm" onkeydown="if(event.key==='Enter'){event.preventDefault();lookupRaffleAngler();}">
+          <button type="button" onclick="lookupRaffleAngler()" class="px-3 py-1.5 border rounded bg-white hover:bg-slate-100 text-sm">Auto-fill</button>
+          <span id="rfLookupMsg" class="text-xs text-slate-600"></span>
+        </div>
+      </div>
+      <form onsubmit="addRaffleWinner(); return false;" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+        <div class="md:col-span-2">
+          <label class="block text-sm font-medium mb-1" for="rfWinnerName">Winner Name <span class="text-red-600">*</span></label>
+          <input id="rfWinnerName" maxlength="120" placeholder="e.g. Jane Doe" class="w-full border rounded px-3 py-2" oninput="onRaffleWinnerNameInput()">
+        </div>
+        <div class="md:col-span-2">
+          <label class="block text-sm font-medium mb-1" for="rfPrizeName">Prize Name <span class="text-red-600">*</span></label>
+          <input id="rfPrizeName" maxlength="160" placeholder="e.g. Vexilar FLX-28" class="w-full border rounded px-3 py-2">
+        </div>
+        <div>
+          <button id="rfAddBtn" type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium">+ Add Winner</button>
+        </div>
+      </form>
+      <div id="rfMsg" class="mt-2 text-sm"></div>
+    </div>
+
+    <div class="bg-white rounded-xl shadow p-6">
+      <div class="flex justify-between items-center mb-3">
+        <h3 class="font-semibold">Winners List</h3>
+        <span id="rfCount" class="text-sm text-slate-500"></span>
+      </div>
+      <div id="rfList" class="space-y-2"></div>
+    </div>
+  </section>
+
   <!-- ISSUES (admin) -->
   <section id="tab-issues" class="tab hidden">
     <div class="bg-white rounded-xl shadow p-4 md:p-6">
@@ -724,11 +774,33 @@
   </div>
 </div>
 
+<!-- Purchase Raffle Tickets Modal -->
+<div id="raffleModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onclick="if(event.target===this)closeRaffleModal()">
+  <form class="bg-white rounded-xl p-6 w-full max-w-md" role="dialog" aria-modal="true" aria-labelledby="rfModalTitle" onsubmit="submitRafflePurchase(); return false;">
+    <h3 id="rfModalTitle" class="text-lg font-semibold mb-1">Purchase Raffle Tickets</h3>
+    <div id="rfModalInfo" class="text-sm text-slate-600 mb-3"></div>
+    <label class="block text-sm font-medium mb-2" for="rfQty">How many raffle tickets?</label>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <button type="button" onclick="setRaffleQty(1)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">1</button>
+      <button type="button" onclick="setRaffleQty(2)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">2</button>
+      <button type="button" onclick="setRaffleQty(5)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">5</button>
+      <button type="button" onclick="setRaffleQty(10)" class="px-3 py-1.5 border rounded-lg hover:bg-slate-100 font-medium">10</button>
+      <input id="rfQty" type="number" min="1" max="500" step="1" value="1" oninput="updateRaffleSummary()" class="w-24 border rounded-lg px-3 py-1.5 text-center font-semibold">
+    </div>
+    <div id="rfModalSummary" class="text-sm bg-blue-50 text-blue-900 rounded-lg p-2.5 mb-4"></div>
+    <div class="flex gap-2">
+      <button id="rfBuyBtn" type="submit" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg font-semibold">Purchase &amp; Print</button>
+      <button type="button" onclick="closeRaffleModal()" class="px-4 py-2 border rounded-lg">Cancel</button>
+    </div>
+    <div id="rfModalMsg" class="mt-2 text-sm"></div>
+  </form>
+</div>
+
 <!-- Print Preview Modal -->
 <div id="printPreviewModal" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50">
   <div class="bg-white rounded-xl p-6 max-w-sm">
     <h3 class="font-semibold mb-3">Print Preview</h3>
-    <div id="printPreviewContent" class="border p-2 mb-4 flex justify-center"></div>
+    <div id="printPreviewContent" class="border p-2 mb-4 flex flex-col items-center gap-2 max-h-[60vh] overflow-auto"></div>
     <div class="flex gap-2">
       <button onclick="doPrint()" class="flex-1 bg-blue-600 text-white py-2 rounded">Print</button>
       <button onclick="closeModal('printPreviewModal')" class="px-4 py-2 border rounded">Close</button>
@@ -737,7 +809,7 @@
   </div>
 </div>
 
-<script src="config.js?v=20261219a"></script>
-<script src="app.js?v=20261219a"></script>
+<script src="config.js?v=20261221a"></script>
+<script src="app.js?v=20261221a"></script>
 </body>
 </html>
