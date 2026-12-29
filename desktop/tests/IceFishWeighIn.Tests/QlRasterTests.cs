@@ -42,7 +42,7 @@ public class QlRasterTests
         Assert.Equal(DefaultQL1060NSolidRow(), QlRaster.PackRow(QlRaster.QL1060N, Solid()));
         Assert.Equal((56, 544, 162), (QlRaster.QL1060N.LeftPins, QlRaster.QL1060N.RightPins, QlRaster.QL1060N.BytesPerRow));
         Assert.True(QlRaster.QL1060N.Mirror);
-        Assert.False(QlRaster.QL800.Mirror);
+        Assert.True(QlRaster.QL800.Mirror);
     }
 
     [Fact] public void GoldenJobQL800() => AssertJob(QlRaster.BuildJob(QlRaster.QL800, [Solid(), Solid()]), QlRaster.QL800, OfficialQL800SolidRow(), 2);
@@ -110,11 +110,11 @@ public class QlRasterTests
     }
 
     [Fact]
-    public void QL500JobIsQL800JobWithMirroredRows()
+    public void QL500AndQL800JobsHaveMirroredRows()
     {
         Assert.Equal((12, 12, 90, 400), (QlRaster.QL500.LeftPins, QlRaster.QL500.RightPins, QlRaster.QL500.BytesPerRow, QlRaster.QL500.InvalidateBytes));
         Assert.True(QlRaster.QL500.Mirror);
-        Assert.False(QlRaster.QL800.Mirror);
+        Assert.True(QlRaster.QL800.Mirror);
         Assert.True(QlRaster.QL1060N.Mirror);
 
         var print = new bool[696];
@@ -123,7 +123,7 @@ public class QlRasterTests
         var packed500 = QlRaster.PackRow(QlRaster.QL500, print);
         var packed800Mirrored = QlRaster.PackRow(QlRaster.QL800, print, new QlPack(12, Mirror: true));
         Assert.Equal(packed800Mirrored, packed500);
-        Assert.NotEqual(packed800, packed500);
+        Assert.Equal(packed800, packed500);
         // Solid rows are symmetric, so the official QL-800 solid line is also the QL-500 solid line.
         Assert.Equal(OfficialQL800SolidRow(), QlRaster.PackRow(QlRaster.QL500, Solid()));
 
@@ -144,7 +144,7 @@ public class QlRasterTests
         var s = new IceFishWeighIn.Core.StationSettings { Ql1060nLeftPins = 544, Ql1060nMirror = false };
         Assert.Equal(QlPack.Default, QlPack.For(QlRaster.QL500, s));
         Assert.True(QlPack.For(QlRaster.QL500, s).ResolveMirror(QlRaster.QL500));
-        Assert.False(QlPack.For(QlRaster.QL800, s).ResolveMirror(QlRaster.QL800));
+        Assert.True(QlPack.For(QlRaster.QL800, s).ResolveMirror(QlRaster.QL800));
     }
 
     [Fact]

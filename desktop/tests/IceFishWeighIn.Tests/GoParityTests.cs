@@ -17,7 +17,7 @@ public class GoParityTests
         var m = QlRaster.ResolveModel(model);
         // The Go helper packs QL-1060N at the official 544+696+56 table. The app default is now 56+696+544
         // (hardware-verified); pass that official pack so this parity check stays meaningful.
-        var pack = m.Name == "QL-1060N" ? new QlPack(544, false) : QlPack.Default;
+        var pack = m.Name == "QL-1060N" ? new QlPack(544, false) : new QlPack(Mirror: false); // The Go helper uses unmirrored QL-800 rows; desktop defaults changed in v0.2.15.
         var job = QlRaster.BuildJob(m, TicketRenderer.ToPrintableRows(bmp), pack: pack);
         Assert.Equal(goSha256, Convert.ToHexString(SHA256.HashData(job)).ToLowerInvariant());
     }

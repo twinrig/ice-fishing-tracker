@@ -5,10 +5,10 @@ using static IceFishWeighIn.Ui;
 
 namespace IceFishWeighIn;
 
-/// <summary>Setup tab card "Printer (this laptop)": print mode, Windows printer, direct connection, QL model,
+/// <summary>Settings window card "Printer (this laptop)": print mode, Windows printer, direct connection, QL model,
 /// QL-1060N raster options, label/paper, auto-print, Test print and Print calibration pattern. These are saved in this
 /// laptop's settings.json (not tournament data) – same keys and defaults as the old Settings window.
-/// Station name and the update check stay in the Settings window.</summary>
+/// Station name and the update check are in the same window.</summary>
 sealed class PrinterSetupCard : UserControl
 {
     readonly WeighInService _svc;
@@ -86,7 +86,7 @@ sealed class PrinterSetupCard : UserControl
         };
 
         var body = Col(8,
-            Hint("Saved on this laptop only (not tournament data). Station name and the update check are in the header's Settings window."),
+            Hint("Saved on this laptop only (not tournament data)."),
             Text("Printing", 13, true), _mode,
             Text("Windows printer name (exactly as in Settings → Printers & scanners)", 13, true), _printer,
             _directPanel, _paperPanel, _autoPrint,
@@ -119,7 +119,20 @@ sealed class PrinterSetupCard : UserControl
         LoadBackup(_svc.Settings.BackupPrinter ?? new BackupPrinterSettings());
         _bMsg.Text = "";
         UpdateVisibility();
+        _initial = Snapshot();
     }
+
+    string? _initial;
+
+    string Snapshot() => System.Text.Json.JsonSerializer.Serialize(new object?[]
+    {
+        TagOf(_mode), _printer.Text ?? "", _target.Text ?? "", TagOf(_model), _pins.Text ?? "", _mirror.IsChecked, TagOf(_paper), _autoPrint.IsChecked,
+        _bEnabled.IsChecked, TagOf(_bMode), _bPrinter.Text ?? "", _bTarget.Text ?? "", TagOf(_bModel), TagOf(_bPaper),
+        _bPins.Text ?? "", _bMirror.IsChecked, _bAutoCut.IsChecked,
+    });
+
+    /// <summary>True when the printer controls differ from what was loaded or last saved.</summary>
+    public bool HasChanges => _initial != Snapshot();
 
     static void SelectTag(ComboBox c, string tag) =>
         c.SelectedItem = c.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == tag) ?? c.Items.OfType<ComboBoxItem>().First();
@@ -187,6 +200,7 @@ sealed class PrinterSetupCard : UserControl
 
     async Task TestBackup()
     {
+        if (!_svc.AdminMode) { Say(_bMsg, "Admin only", false); return; }
         // Sends a sample weigh ticket with what is on screen for the backup printer (including its auto-cut setting).
         if (ReadBackup(out var b) is { } err) { Say(_bMsg, err, false); return; }
         var bs = b.ToStationSettings(_svc.Settings);
@@ -204,13 +218,22 @@ sealed class PrinterSetupCard : UserControl
     PrinterSettingsForm Form() => new(Enum.Parse<PrintMode>(TagOf(_mode) ?? "Windows"), _printer.Text ?? "", _target.Text ?? "",
         TagOf(_model) ?? "QL-800", _pins.Text ?? "", _mirror.IsChecked == true, TagOf(_paper) ?? "letter");
 
+    /// <summary>Validates the printer controls and merges them into a copy of the current settings.</summary>
+    public bool TryCollect(out StationSettings ns)
+    {
+        ns = _svc.Settings.Clone();
+        if (!_svc.AdminMode) { Say(_msg, "Admin only", false); return false; }
+        if (Form().Apply(_svc.Settings, out ns) is { } err) { Say(_msg, err, false); return false; }
+        ns.AutoPrint = _autoPrint.IsChecked == true;
+        if (ReadBackup(out var b) is { } berr) { Say(_msg, berr, false); return false; }
+        ns.BackupPrinter = b.Enabled || _svc.Settings.BackupPrinter != null || b.WindowsPrinterName.Length > 0 ? b : null;
+        return true;
+    }
+
     async Task Save()
     {
-        if (!_svc.AdminMode) { Say(_msg, "Admin only", false); return; }
-        if (Form().Apply(_svc.Settings, out var ns) is { } err) { Say(_msg, err, false); return; }
-        ns.AutoPrint = _autoPrint.IsChecked == true;
-        if (ReadBackup(out var b) is { } berr) { Say(_msg, berr, false); return; }
-        ns.BackupPrinter = b.Enabled || _svc.Settings.BackupPrinter != null || b.WindowsPrinterName.Length > 0 ? b : null;
+        if (!TryCollect(out var ns)) return;
+        _initial = Snapshot();
         _svc.SaveSettings(ns);
         Say(_msg, "Printer settings saved on this laptop.");
         _saved();
@@ -219,6 +242,7 @@ sealed class PrinterSetupCard : UserControl
 
     async Task Test(bool calibration)
     {
+        if (!_svc.AdminMode) { Say(_msg, "Admin only", false); return; }
         // Prints with what is on screen (even before Save), like the old Settings window.
         if (Form().Apply(_svc.Settings, out var ns) is { } err) { Say(_msg, err, false); return; }
         Say(_msg, "Printing…");

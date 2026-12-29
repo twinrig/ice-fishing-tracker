@@ -6,7 +6,7 @@ print helper, no print dialog. It does everything the website's **Normal** and *
 ticket edits/voids, participants and walk-ups, setup, import, exports, issues). The **leaderboard and big
 screen stay on the website** (Setup has buttons that open / copy their links).
 
-Version 0.2.14 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
+Version 0.2.15 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Avalonia.
 
 ## Install
 
@@ -17,7 +17,7 @@ Version 0.2.14 (alpha). Source: `desktop/` in this repo. Built with .NET 8 + Ava
 3. Double-click `IceFishWeighIn.exe`. Windows SmartScreen may say "Windows protected your PC" because the
    app isn't code-signed: click **More info → Run anyway**.
 4. Sign in with the **same staff email and password as the website** (a Normal or Admin account).
-5. Pick the tournament at the top, then open **Settings** and set the station name. Switch to **Admin mode** (PIN) and open **Setup → Printer (this laptop)** to set the printer (below).
+5. Pick the tournament at the top. Switch to **Admin mode** (PIN), then open **Settings** (top right, visible only in Admin mode) to set the station name and the printer (below).
 
 To update: close the app, replace `IceFishWeighIn.exe` with the new one. Settings and any weigh-ins
 waiting to upload are kept (they live in `%LOCALAPPDATA%\IceFishWeighIn`, not next to the exe).
@@ -83,8 +83,8 @@ mode the **Issues** tab lists every report (red badge = open ones) with status, 
 
 Everything is saved on this laptop in `%LOCALAPPDATA%\IceFishWeighIn\settings.json` (not tournament data).
 
-- **Setup → Printer (this laptop)** (Admin mode, so it needs the admin PIN): printing mode, Windows printer name, connection, model, QL-1060N advanced options, label / paper, *print a ticket automatically after each weigh-in*, **Test print** and **Print calibration pattern**. Click **Save printer settings**.
-- **Settings** (top right, any signed-in user): station name and the update check.
+- **Settings → Printer (this laptop)** (Admin mode, so it needs the admin PIN): printing mode, Windows printer name, connection, model, QL-1060N advanced options, label / paper, *print a ticket automatically after each weigh-in*, **Test print** and **Print calibration pattern**. Click **Save printer settings**.
+- **Settings** (top right, Admin mode only): also the station name, the update check and the backup / audit printer. The Settings window's **Save** button saves all of these; **Save printer settings** saves just the printer settings immediately.
 
 | Setting | What to put |
 |---|---|
@@ -95,7 +95,7 @@ Everything is saved on this laptop in `%LOCALAPPDATA%\IceFishWeighIn\settings.js
 | Model (Direct) | `QL-800` (also QL-810W/810Wc/820NWB), `QL-500` (also QL-550), or `QL-1060N` |
 | Label / paper | `Letter` = ticket at actual size, top-left of a letter page (inkjet) · `Label` = 62 mm continuous **DK-22205**, 62×85 mm ticket · **DK-11209** = 62×29 mm die-cut address label. Direct (QL raster) uses Label or DK-11209; Letter is treated as DK-22205. The loaded roll must match, or the QL flashes red. |
 
-Use **Test print** in Setup → Printer to check before the first fish (it prints with what is on screen, even before you save).
+Use **Test print** in Settings → Printer to check before the first fish (it prints with what is on screen, even before you save).
 
 **Alpha testing on the MFC-J5010DW inkjet:** Printing = Windows printer driver,
 printer = `Brother MFC-J5010DW Printer`, Paper = Letter.
@@ -128,7 +128,7 @@ downward — same hold, now upright left to right. The calibration pattern and D
 unchanged. Switch back to **Label** before loading DK-22205 again. Angler tickets (badge cards) are 62 × 29 mm
 landscape and print on DK-11209 as well as continuous tape.
 
-A **Print calibration pattern** button in Setup → Printer (Direct mode only) sends a 696×271 test label
+A **Print calibration pattern** button in Settings → Printer (Direct mode only) sends a 696×271 test label
 (1-dot border, top ruler every 50 dots, TOP-LEFT / BOTTOM-RIGHT, and a corner-to-corner diagonal)
 so you can see which pins printed and whether the image is mirrored. Load the DK-11209 roll first.
 
@@ -137,7 +137,7 @@ DK-11209). A v0.2.2 calibration print on this QL-1060N showed the media at the o
 1296-pin head (pins 56–751). A v0.2.3 print with left margin 56 and **Mirror horizontally** on filled
 the label correctly with unmirrored text, so the 1060N head row is reversed. The app therefore packs
 56+696+544, mirrored, by default — including DK-22205 continuous and tickets/badge cards. QL-800 stays
-12+696+12, unmirrored; QL-500 uses the same pin table with the row mirrored. Setup → Printer has two Advanced (QL-1060N) options — **Raster left margin (pins)**
+12+696+12; like QL-500, QL-800 uses the same pin table with the row mirrored (since v0.2.15, after a v0.2.14 QL-800 test print came out mirrored). Settings → Printer has two Advanced (QL-1060N) options — **Raster left margin (pins)**
 (default 56) and **Mirror horizontally** (default on). Existing settings.json files that lack those
 keys get the same defaults; an explicit saved value is kept.
 

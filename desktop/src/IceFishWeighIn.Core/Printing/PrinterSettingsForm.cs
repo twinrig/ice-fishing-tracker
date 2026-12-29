@@ -1,6 +1,6 @@
 namespace IceFishWeighIn.Core.Printing;
 
-/// <summary>The printer fields of the Setup tab's "Printer (this laptop)" card, as typed. <see cref="Apply"/>
+/// <summary>The printer fields of the Settings window's "Printer (this laptop)" card, as typed. <see cref="Apply"/>
 /// validates them and merges them into a copy of the current settings, leaving every non-printer field
 /// (station, auto-print, update check, tournament, mode, …) exactly as it was.</summary>
 public sealed record PrinterSettingsForm(

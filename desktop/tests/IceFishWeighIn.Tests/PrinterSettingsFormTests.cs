@@ -3,7 +3,7 @@ using IceFishWeighIn.Core.Printing;
 
 namespace IceFishWeighIn.Tests;
 
-/// <summary>The Setup tab's "Printer (this laptop)" card validates and merges through PrinterSettingsForm
+/// <summary>The Settings window's "Printer (this laptop)" card validates and merges through PrinterSettingsForm
 /// (moved out of the old Settings window with identical rules and messages).</summary>
 public class PrinterSettingsFormTests
 {

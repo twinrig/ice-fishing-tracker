@@ -408,12 +408,12 @@ public class Dk11209Tests
         Assert.Equal(56, fromMissing.ResolveLeft(QlRaster.QL1060N));
         Assert.True(fromMissing.ResolveMirror(QlRaster.QL1060N));
 
-        // QL-800 packing is unchanged and never mirrored, even if 1060N settings say otherwise.
+        // QL-800 uses its own mirrored default, independent of the 1060N settings.
         var eight = new bool[696];
         eight[0] = true;
-        var eightLine = QlRaster.PackRow(QlRaster.QL800, eight, QlPack.For(QlRaster.QL800, new StationSettings { Ql1060nMirror = true }));
+        var eightLine = QlRaster.PackRow(QlRaster.QL800, eight, QlPack.For(QlRaster.QL800, new StationSettings { Ql1060nMirror = false }));
         bool EightBit(int pin) => (eightLine[pin / 8] & (0x80 >> (pin % 8))) != 0;
-        Assert.True(EightBit(12));
-        Assert.False(EightBit(12 + 695));
+        Assert.False(EightBit(12));
+        Assert.True(EightBit(12 + 695));
     }
 }

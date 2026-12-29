@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     readonly SetupView _setup;
     readonly RaffleView _raffle;
     readonly IssuesView _issues;
+    SettingsWindow? _settingsWindow;
     DateTimeOffset _lastActivity = DateTimeOffset.UtcNow;
     int _ticketLimit = 50;
     (Version version, string url)? _update;
@@ -37,7 +38,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _svc.Changed += () => Dispatcher.UIThread.Post(Render);
         _participants = new ParticipantsView(_svc, () => this);
-        _setup = new SetupView(_svc, () => this) { PrinterSaved = async () => { Render(); await CheckPrinter(); } };
+        _setup = new SetupView(_svc, () => this);
         _raffle = new RaffleView(_svc);
         _issues = new IssuesView(_svc, ReportIssue);
         ParticipantsTab.Content = _participants; SetupTab.Content = _setup; RaffleTab.Content = _raffle; IssuesTab.Content = _issues;
@@ -129,7 +130,9 @@ public partial class MainWindow : Window
         var signedIn = !_svc.NeedsSignIn && _svc.Profile != null;
         SignInPanel.IsVisible = !signedIn;
         MainArea.IsVisible = signedIn;
-        SignOutButton.IsVisible = SettingsButton.IsVisible = TournamentBox.IsVisible = ReportButton.IsVisible = signedIn;
+        SignOutButton.IsVisible = TournamentBox.IsVisible = ReportButton.IsVisible = signedIn;
+        SettingsButton.IsVisible = signedIn && _svc.AdminMode;
+        _settingsWindow?.EnforceAdmin();
         ModeBox.IsVisible = signedIn && _svc.IsAdminAccount;
         _suppressMode = true;
         ModeBox.SelectedItem = ModeBox.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == (_svc.AdminMode ? "admin" : "normal"));
@@ -310,8 +313,15 @@ public partial class MainWindow : Window
 
     async Task OpenSettings()
     {
-        var dlg = new SettingsWindow(_svc);
-        await dlg.ShowDialog(this);
+        if (_svc.NeedsSignIn || _svc.Profile == null || !_svc.AdminMode) { Render(); return; }
+        var dlg = new SettingsWindow(_svc, () => { Render(); _ = CheckPrinter(); });
+        _settingsWindow = dlg;
+        // Using the Settings window also counts as activity for the Admin idle lock.
+        dlg.AddHandler(KeyDownEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        dlg.AddHandler(PointerPressedEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        dlg.AddHandler(PointerMovedEvent, (_, _) => _lastActivity = DateTimeOffset.UtcNow, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try { await dlg.ShowDialog(this); }
+        finally { _settingsWindow = null; }
         Render();
         await CheckPrinter();
     }

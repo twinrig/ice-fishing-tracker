@@ -19,7 +19,7 @@
             <ComboBoxItem Content="Admin mode" Tag="admin" />
           </ComboBox>
           <Button x:Name="ReportButton" Content="⚑ Report an issue" Margin="4,0" Background="#1e3a8a" Foreground="White" />
-          <Button x:Name="SettingsButton" Content="Settings" Margin="4,0" Background="#1e3a8a" Foreground="White" />
+          <Button x:Name="SettingsButton" Content="Settings" IsVisible="False" Margin="4,0" Background="#1e3a8a" Foreground="White" />
           <Button x:Name="SignOutButton" Content="Sign out" Margin="4,0" Background="#1e3a8a" Foreground="White" />
         </StackPanel>
       </DockPanel>

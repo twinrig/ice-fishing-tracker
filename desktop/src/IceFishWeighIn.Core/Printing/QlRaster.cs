@@ -14,7 +14,8 @@ public sealed record QlModel(string Name, int BytesPerRow, int LeftPins, int Rig
 /// <summary>Per-job pin placement on the print head. Null <see cref="LeftPins"/> or
 /// <see cref="Mirror"/> fall back to the model default. QL-800 should leave this at
 /// <see cref="Default"/> so each model applies its own pin map and mirror default. QL-800 is
-/// 12+696+12, unmirrored. QL-500 is the same pin map with the row mirrored (hardware-verified on
+/// 12+696+12, mirrored (hardware-verified on a QL-800 / DK-11209 in v0.2.14, which printed an
+/// unmirrored row backwards). QL-500 is the same pin map with the row mirrored (hardware-verified on
 /// a QL-500 / DK-11209 in v0.2.5). QL-1060N defaults to 56+696+544, mirrored.</summary>
 public sealed record QlPack(int? LeftPins = null, bool? Mirror = null, bool AutoCut = true)
 {
@@ -31,7 +32,7 @@ public sealed record QlPack(int? LeftPins = null, bool? Mirror = null, bool Auto
 
     public bool ResolveMirror(QlModel model) => Mirror ?? model.Mirror;
 
-    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models (QL-800 unmirrored, QL-500 mirrored) ignore them and use the model default.
+    /// <summary>QL-1060N uses the station settings (default 56, mirror on). Other models (QL-800 and QL-500 mirrored) ignore them and use the model default.
     /// <paramref name="autoCut"/> false clears every cut command in the raster header (backup / audit printer).</summary>
     public static QlPack For(QlModel model, IceFishWeighIn.Core.StationSettings? s, bool autoCut = true)
     {
@@ -86,8 +87,9 @@ public static class QlRaster
     public const byte MediaTypeDieCut = 0x0B;
     public const byte MediaWidthMm = 62;
 
-    /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape, unmirrored.</summary>
-    public static readonly QlModel QL800 = new("QL-800", 90, 12, 12, 400, true);
+    /// <summary>QL-800 / 810W(c) / 820NWB: 720-pin (90-byte) head, 12 + 696 + 12 on 62 mm tape, mirrored.
+    /// A v0.2.14 Direct USB test print with the QL-800 model selected came out horizontally mirrored.</summary>
+    public static readonly QlModel QL800 = new("QL-800", 90, 12, 12, 400, true, true);
     /// <summary>QL-500 / 550: same 720-pin (90-byte) head and 12+696+12 pin table as the QL-800, but
     /// the row is mirrored. A v0.2.5 Direct print on a QL-500 (USB RAW, command stream identical to
     /// the QL-800 path, no compression command) was accepted and cut correctly, but the portrait
@@ -99,7 +101,7 @@ public static class QlRaster
     /// of the head (pins 56–751). A v0.2.3 print with left margin 56 and Mirror horizontally on
     /// filled the DK-11209 label with unmirrored text, so the 1060N row is reversed on the head.
     /// Default packing is therefore 56+696+544, mirrored. The same layout applies to DK-22205
-    /// (same 62 mm pin table). QL-800 stays 12+696+12, unmirrored.</summary>
+    /// (same 62 mm pin table). QL-800 stays 12+696+12, mirrored (since v0.2.15).</summary>
     public static readonly QlModel QL1060N = new("QL-1060N", 162, 56, 544, 200, false, true);
 
     public static QlModel ResolveModel(string? name)
