@@ -19,8 +19,9 @@ public static class DriverPrinter
     /// <param name="paper">"letter" = top-left of the printer's default paper; "label" = 62x85 mm page (QL driver);
     /// "dk11209" = 62×29 mm die-cut address label.</param>
     /// <param name="heightHundredths">Page height in 1/100 inch: 335 for the 85 mm ticket, 114 for DK-11209, 350 for a 3.5 in badge card.</param>
-    public static void Print(string printerName, byte[] ticketPng, string paper, int heightHundredths = 335, string documentName = "Ice Fish Fest ticket")
+    public static void Print(string printerName, byte[] ticketPng, string paper, int heightHundredths = 335, string documentName = "Ice Fish Fest ticket", int copies = 1)
     {
+        if (copies < 1) throw new PrintException("Quantity must be at least 1.", sent: false);
         if (!OperatingSystem.IsWindows()) throw new PrintException("Windows printing only works on Windows.", sent: false);
         using var ms = new MemoryStream(ticketPng);
         using var img = new Bitmap(ms);
@@ -47,6 +48,7 @@ public static class DriverPrinter
                 ?? doc.PrinterSettings.PaperSizes.Cast<PaperSize>().FirstOrDefault(p => p.PaperName.Contains("62", StringComparison.Ordinal));
             doc.DefaultPageSettings.PaperSize = match ?? new PaperSize(dieCut ? "DK-11209 62x29mm" : (hHund == 335 ? "Ticket 62x85mm" : $"Label 62mm x {hHund / 100.0:0.##}in"), wHund, hHund);
         }
+        int printedPages = 0;
         doc.PrintPage += (_, e) =>
         {
             var g = e.Graphics!;
@@ -54,7 +56,8 @@ public static class DriverPrinter
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
             // Hard margins: draw at the top-left of the printable area, actual size, never scaled to the page.
             g.DrawImage(img, new RectangleF(0, 0, wHund, hHund));
-            e.HasMorePages = false;
+            printedPages++;
+            e.HasMorePages = printedPages < copies;
         };
         try { doc.Print(); }
         catch (Exception ex) { throw new PrintException("Windows print failed: " + ex.Message, sent: true, ex); }

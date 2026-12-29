@@ -70,38 +70,55 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
     }
 
     /// <summary>Prints one physical raffle ticket (62 × 29 mm: raffle icon, angler name, Code 128 barcode, timestamp).</summary>
-    public async Task PrintRaffleTicketAsync(RaffleTicketData ticket, CancellationToken ct = default)
+    public Task PrintRaffleTicketAsync(RaffleTicketData ticket, CancellationToken ct = default)
+        => PrintRaffleTicketsAsync(ticket, 1, ct);
+
+    /// <summary>Prints all raffle tickets of one purchase as a single multi-page job, in one attempt.</summary>
+    public async Task PrintRaffleTicketsAsync(RaffleTicketData ticket, int quantity, CancellationToken ct = default)
     {
+        if (quantity < 1) throw new PrintException("Quantity must be at least 1.", sent: false);
         var s = settings();
-        switch (s.PrintMode)
+        try
         {
-            case PrintMode.Off:
-                throw new PrintException("Printing is off (Settings).", sent: false);
-            case PrintMode.Direct:
+            switch (s.PrintMode)
             {
-                QlModel model;
-                DirectTarget target;
-                try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
-                catch (Exception e) { throw new PrintException(e.Message, sent: false); }
-                var media = QlMedia.FromPaper(s.Paper);
-                var job = await Task.Run(() => BuildRaffleTicketJob(model, ticket, media, QlPack.For(model, s)), ct);
-                if (target.IsTcp) await SendTcpAsync(target, job, ct);
-                else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
-                break;
+                case PrintMode.Off:
+                    throw new PrintException("Printing is off (Settings).", sent: false);
+                case PrintMode.Direct:
+                {
+                    QlModel model;
+                    DirectTarget target;
+                    try { model = QlRaster.ResolveModel(s.DirectModel); target = DirectTarget.Parse(s.DirectTarget); }
+                    catch (Exception e) { throw new PrintException(e.Message, sent: false); }
+                    var media = QlMedia.FromPaper(s.Paper);
+                    var job = await Task.Run(() => BuildRaffleTicketsJob(model, ticket, quantity, media, QlPack.For(model, s)), ct);
+                    if (target.IsTcp) await SendTcpAsync(target, job, ct, quantity);
+                    else await Task.Run(() => RawSpooler.Write(s.Printer, job), ct);
+                    break;
+                }
+                default:
+                {
+                    var png = await Task.Run(() => BadgeRenderer.RenderRaffleTicketPng(ticket), ct);
+                    await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, BadgeRenderer.HeightHundredths, "Ice Fish Fest raffle ticket", quantity), ct);
+                    break;
+                }
             }
-            default:
-            {
-                var png = await Task.Run(() => BadgeRenderer.RenderRaffleTicketPng(ticket), ct);
-                await Task.Run(() => DriverPrinter.Print(s.Printer, png, s.Paper, BadgeRenderer.HeightHundredths, "Ice Fish Fest raffle ticket"), ct);
-                break;
-            }
+        }
+        catch (PrintException e) when (quantity > 1 && e.Sent)
+        {
+            throw new PrintException($"{e.Message} Some of the {quantity} raffle tickets may have printed. Check the printed tickets before printing any again.", sent: true, e);
         }
     }
 
     public static byte[] BuildRaffleTicketJob(QlModel model, RaffleTicketData ticket, QlMedia? media = null, QlPack? pack = null)
+        => BuildRaffleTicketsJob(model, ticket, 1, media, pack);
+
+    public static byte[] BuildRaffleTicketsJob(QlModel model, RaffleTicketData ticket, int quantity, QlMedia? media = null, QlPack? pack = null)
     {
+        if (quantity < 1) throw new ArgumentOutOfRangeException(nameof(quantity));
         using var bmp = BadgeRenderer.RenderRaffleTicket(ticket);
-        return QlRaster.BuildJob(model, BadgeRenderer.ToPrintableRows(bmp), media ?? QlMedia.Continuous62, pack);
+        var rows = BadgeRenderer.ToPrintableRows(bmp);
+        return QlRaster.BuildMultiPageJob(model, Enumerable.Repeat<IReadOnlyList<bool[]>>(rows, quantity).ToList(), media ?? QlMedia.Continuous62, pack);
     }
 
     public static byte[] BuildAnglerTicketJob(QlModel model, BadgeData card, QlMedia? media = null, QlPack? pack = null)
@@ -139,7 +156,9 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         return QlRaster.BuildJob(model, TicketRenderer.ToPrintableRows(bmp), QlMedia.Dk11209, pack);
     }
 
-    public static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default)
+    public static Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct = default) => SendTcpAsync(t, job, ct, 1);
+
+    static async Task SendTcpAsync(DirectTarget t, byte[] job, CancellationToken ct, int pages)
     {
         using var client = new TcpClient();
         using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
@@ -151,7 +170,7 @@ public sealed class TicketPrinter(Func<StationSettings> settings)
         try
         {
             using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            writeCts.CancelAfter(TimeSpan.FromSeconds(30));
+            writeCts.CancelAfter(TimeSpan.FromSeconds(30 + 5 * (pages - 1))); // allow time for the printer to consume a multi-label job
             var stream = client.GetStream();
             await stream.WriteAsync(job, writeCts.Token);
             await stream.FlushAsync(writeCts.Token);

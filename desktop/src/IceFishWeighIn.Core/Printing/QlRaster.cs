@@ -121,54 +121,83 @@ public static class QlRaster
     /// <paramref name="media"/> defaults to 62 mm continuous (DK-22205) so existing callers and
     /// golden tests stay byte-identical.</summary>
     public static byte[] BuildJob(QlModel model, IReadOnlyList<bool[]> rows, QlMedia? media = null, QlPack? pack = null)
+        => BuildMultiPageJob(model, [rows], media, pack);
+
+    /// <summary>One raster job containing several labels. The printer is initialized only once.
+    /// Brother's raster references require the control codes (print information, cutting, margins)
+    /// at the beginning of every page. Each page before the last ends with FF (0x0C); the last ends
+    /// with Control-Z (0x1A). With AutoCut on, the printer cuts after every label; QL-500 has no
+    /// automatic cutter and prints the labels consecutively.</summary>
+    public static byte[] BuildMultiPageJob(QlModel model, IReadOnlyList<IReadOnlyList<bool[]>> pages, QlMedia? media = null, QlPack? pack = null)
     {
         media ??= QlMedia.Continuous62;
         pack ??= QlPack.Default;
-        if (rows.Count == 0) throw new ArgumentException("No ticket rows to print.");
+        if (pages.Count == 0 || pages.Any(p => p.Count == 0)) throw new ArgumentException("No ticket rows to print.");
         _ = pack.ResolveLeft(model); // validates the window
         if (model.LeftPins + PrintableDots + model.RightPins != model.RowPins)
             throw new InvalidOperationException($"Internal pin layout error for {model.Name}");
         // Die-cut labels must be exactly the print-area length (271 rows for DK-11209). Pad or crop
         // so the ESC i z raster count always matches the loaded media and the printer won't flash red.
-        if (media.IsDieCut && rows.Count != media.PrintableLengthDots)
-            rows = FitRows(rows, media.PrintableLengthDots);
-        var buf = new MemoryStream(model.InvalidateBytes + 40 + rows.Count * (model.BytesPerRow + 3));
+        var buf = new MemoryStream(model.InvalidateBytes + pages.Sum(p =>
+            40 + (media.IsDieCut ? media.PrintableLengthDots : p.Count) * (model.BytesPerRow + 3)));
         buf.Write(new byte[model.InvalidateBytes]);
         buf.Write([0x1B, 0x40]);             // ESC @ initialize
-        buf.Write([0x1B, 0x69, 0x61, 0x01]); // ESC i a 1: raster mode
-        // ESC i z: print information (recovery on, quality, type+width+length valid)
-        byte n1 = 0x80 | 0x40 | 0x08 | 0x04 | 0x02;
-        buf.Write([0x1B, 0x69, 0x7A, n1, media.Type, media.WidthMm, media.LengthMm]);
+        IReadOnlyList<bool[]>? cachedRows = null;
+        byte[]? cachedRaster = null;
         Span<byte> four = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(four, (uint)rows.Count);
-        buf.Write(four);
-        buf.Write([0, 0]);                   // starting page, reserved
-        // Cutting. Three commands can make a QL cut, so a no-cut job (backup / audit printer) clears all of them:
-        //   ESC i M  various mode:    bit 6 (0x40) = auto cut
-        //   ESC i A  cut every N:     N pages between cuts (only acts when auto cut is on)
-        //   ESC i K  expanded mode:   bit 3 (0x08) = cut at end
-        // With auto cut off the printer stops after feeding the label, so tickets stay joined on the roll.
-        bool cut = pack.AutoCut;
-        buf.Write([0x1B, 0x69, 0x4D, cut ? (byte)0x40 : (byte)0x00]); // ESC i M
-        buf.Write([0x1B, 0x69, 0x41, cut ? (byte)0x01 : (byte)0x00]); // ESC i A
-        buf.Write([0x1B, 0x69, 0x4B, cut ? (byte)0x08 : (byte)0x00]); // ESC i K
         Span<byte> two = stackalloc byte[2];
-        BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)media.FeedMarginDots);
-        buf.Write([0x1B, 0x69, 0x64]);
-        buf.Write(two);                      // 3 mm on continuous; 0 on die-cut (manual requirement)
-        // Compression (M n) is listed as job-data step 7 for QL-580N/650TD/1050/1060N. We do not send
-        // it: ESC @ "clears the mode settings", and n=0 (no-compression) is the default. The QL-800
-        // does not support the command. Explicit "M 00" would change QL-1060N job bytes; leave it
-        // out so a calibration print uses the same plan as v0.2.1. Do not send M 02 (TIFF) unless
-        // rows are PackBits-compressed. The overview example "g 0 0x5A" / "168 bytes" for the
-        // QL-1050/1060N is a copy-paste typo; the command definition is n=162 (0xA2) for 1296 pins.
-        foreach (var row in rows)
+        for (int page = 0; page < pages.Count; page++)
         {
-            var line = PackRow(model, row, pack);
-            buf.Write([0x67, 0x00, (byte)model.BytesPerRow]); // g 0 n: uncompressed raster line
-            buf.Write(line);
+            var rows = pages[page];
+            if (media.IsDieCut && rows.Count != media.PrintableLengthDots)
+                rows = FitRows(rows, media.PrintableLengthDots);
+            buf.Write([0x1B, 0x69, 0x61, 0x01]); // ESC i a 1: raster mode
+            // ESC i z: print information (recovery on, quality, type+width+length valid)
+            byte n1 = 0x80 | 0x40 | 0x08 | 0x04 | 0x02;
+            buf.Write([0x1B, 0x69, 0x7A, n1, media.Type, media.WidthMm, media.LengthMm]);
+            BinaryPrimitives.WriteUInt32LittleEndian(four, (uint)rows.Count);
+            buf.Write(four);
+            buf.Write([page == 0 ? (byte)0 : (byte)1, 0]); // starting page / other page, reserved
+            // Cutting. Three commands can make a QL cut, so a no-cut job (backup / audit printer) clears all of them:
+            //   ESC i M  various mode:    bit 6 (0x40) = auto cut
+            //   ESC i A  cut every N:     N pages between cuts (only acts when auto cut is on)
+            //   ESC i K  expanded mode:   bit 3 (0x08) = cut at end
+            // With auto cut off the printer stops after feeding the label, so tickets stay joined on the roll.
+            bool cut = pack.AutoCut;
+            buf.Write([0x1B, 0x69, 0x4D, cut ? (byte)0x40 : (byte)0x00]); // ESC i M
+            buf.Write([0x1B, 0x69, 0x41, cut ? (byte)0x01 : (byte)0x00]); // ESC i A
+            buf.Write([0x1B, 0x69, 0x4B, cut ? (byte)0x08 : (byte)0x00]); // ESC i K
+            BinaryPrimitives.WriteUInt16LittleEndian(two, (ushort)media.FeedMarginDots);
+            buf.Write([0x1B, 0x69, 0x64]);
+            buf.Write(two);                      // 3 mm on continuous; 0 on die-cut (manual requirement)
+            // Compression (M n) is listed as job-data step 7 for QL-580N/650TD/1050/1060N. We do not send
+            // it: ESC @ "clears the mode settings", and n=0 (no-compression) is the default. The QL-800
+            // does not support the command. Explicit "M 00" would change QL-1060N job bytes; leave it
+            // out so a calibration print uses the same plan as v0.2.1. Do not send M 02 (TIFF) unless
+            // rows are PackBits-compressed. The overview example "g 0 0x5A" / "168 bytes" for the
+            // QL-1050/1060N is a copy-paste typo; the command definition is n=162 (0xA2) for 1296 pins.
+            if (cachedRaster != null && ReferenceEquals(cachedRows, pages[page]))
+            {
+                buf.Write(cachedRaster);
+            }
+            else
+            {
+                int start = (int)buf.Position;
+                foreach (var row in rows)
+                {
+                    var line = PackRow(model, row, pack);
+                    buf.Write([0x67, 0x00, (byte)model.BytesPerRow]); // g 0 n: uncompressed raster line
+                    buf.Write(line);
+                }
+                if (pages.Count > 1)
+                {
+                    cachedRows = pages[page];
+                    cachedRaster = buf.GetBuffer().AsSpan(start, (int)buf.Position - start).ToArray();
+                }
+            }
+            // FF: print a non-final page. Control-Z: print the last page with feed (and cut).
+            buf.WriteByte(page == pages.Count - 1 ? (byte)0x1A : (byte)0x0C);
         }
-        buf.WriteByte(0x1A); // Control-Z: print with feed (and cut)
         return buf.ToArray();
     }
 

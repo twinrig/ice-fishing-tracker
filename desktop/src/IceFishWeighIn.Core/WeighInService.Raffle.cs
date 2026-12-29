@@ -76,8 +76,7 @@ public sealed partial class WeighInService
         if (string.IsNullOrEmpty(p.ParticipantCode))
             throw new PrintException("This participant has no badge number yet (it's assigned when it uploads).", sent: false);
         var ticket = RaffleTicketData.From(p, purchasedAt);
-        for (int i = 0; i < quantity; i++)
-            await Printer.PrintRaffleTicketAsync(ticket, ct);
+        await Printer.PrintRaffleTicketsAsync(ticket, quantity, ct);
         await PrintBadgeAsync(p);
     }
 
